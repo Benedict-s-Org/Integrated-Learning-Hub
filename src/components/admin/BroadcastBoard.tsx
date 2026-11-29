@@ -6,6 +6,7 @@ import { BROADCAST_SOURCE } from '@/constants/broadcastConfig';
 import { fetchEnglishHomeworkState } from '@/lib/homework/englishMissing';
 import { buildMissingLedger, makeupKey, openMissingAnnouncement, submittedKeysWithHandedIn, type MissingAnnouncementBlock, type MissingLogInput } from '@/lib/homework/missingLedger';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { getUserClasses } from '@/lib/users/classMembership';
 
 const formatHKDate = (dateStr: string) => {
     try {
@@ -100,7 +101,7 @@ export const BroadcastBoard: React.FC<BroadcastBoardProps> = ({ onClose, classNa
             // 3. Fetch Records
             const { data: directRecordData, error: recordError } = await (supabase as any)
                 .from('student_records')
-                .select('id, type, message, created_at, student_id, record_type, source, target_classes, broadcast_group_id, hidden_on_board, is_trash, student:student_id(display_name, class)')
+                .select('id, type, message, created_at, student_id, record_type, source, target_classes, broadcast_group_id, hidden_on_board, is_trash, student:student_id(display_name, classes)')
                 .eq('record_type', 'broadcast')
                 .eq('source', BROADCAST_SOURCE)
                 .eq('is_trash', false)
@@ -132,8 +133,12 @@ export const BroadcastBoard: React.FC<BroadcastBoardProps> = ({ onClose, classNa
                     return { visible: legacyTargets.includes(currentClassUpper) || legacyTargets.includes('ALL') };
                 }
                 if (!r.student_id) return { visible: true };
-                const studentClass = (r.student?.class || '').trim().toUpperCase();
-                return { visible: studentClass === currentClassUpper || !studentClass };
+                const roster = getUserClasses(r.student).map((c) => c.trim().toUpperCase());
+                return {
+                    visible:
+                        roster.includes(currentClassUpper) ||
+                        roster.length === 0,
+                };
             };
 
             // Process Recess Alert
@@ -149,10 +154,10 @@ export const BroadcastBoard: React.FC<BroadcastBoardProps> = ({ onClose, classNa
 
             const { data: dutyLogs } = await supabase
                 .from('morning_duty_logs')
-                .select('id, log_date, class, student_id, missing_items, student:users(display_name, class, class_number)')
+                .select('id, log_date, class, student_id, missing_items, student:users(display_name, classes, class_number)')
                 .not('missing_items', 'is', null);
             const visibleLogs = (dutyLogs || []).filter((log: any) => {
-                const studentClass = log.class || log.student?.class || '';
+                const studentClass = log.class || getUserClasses(log.student || null)[0] || '';
                 if (studentClass && isArchivedClassName(studentClass)) return false;
                 if (!log.missing_items || Object.keys(log.missing_items).length === 0) return false;
                 if (isAllClasses) return true;

@@ -3,12 +3,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { X, Search, Check, Users, Loader2 } from 'lucide-react';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses } from '@/lib/users/classMembership';
 
 interface User {
     id: string;
     display_name: string | null;
     username: string;
-    class: string | null;
+    classes?: string[] | null;
+    class?: string | null;
     ecas: string[] | null;
 }
 
@@ -40,14 +42,16 @@ export function GroupMemberModal({ isOpen, onClose, activityName, onUpdate }: Gr
         try {
             const { data, error } = await (supabase
                 .from('users')
-                .select('id, display_name, username, class, ecas')
+                .select('id, display_name, username, classes, ecas')
                 .eq('role', 'user')
-                .order('class', { ascending: true })
                 .order('display_name', { ascending: true }) as any);
 
             if (error) throw error;
 
-            const fetchedUsers = (data as User[]).filter(u => !isArchivedClassName(u.class));
+            const fetchedUsers = (data as User[]).filter((u) => {
+                const names = getUserClasses(u);
+                return names.length === 0 || names.some((c) => !isArchivedClassName(c));
+            });
             setUsers(fetchedUsers);
 
             // Initialize selections based on existing ecas
@@ -138,7 +142,7 @@ export function GroupMemberModal({ isOpen, onClose, activityName, onUpdate }: Gr
     const filteredUsers = users.filter(u =>
     (u.display_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         u.username?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        u.class?.toLowerCase().includes(searchQuery.toLowerCase()))
+        formatClassesLabel(u).toLowerCase().includes(searchQuery.toLowerCase()))
     );
 
     return (
@@ -208,7 +212,9 @@ export function GroupMemberModal({ isOpen, onClose, activityName, onUpdate }: Gr
                                         </div>
                                         <div className="flex-1 min-w-0">
                                             <div className="font-bold text-slate-800 truncate">{u.display_name || u.username}</div>
-                                            <div className="text-xs text-slate-400 font-medium uppercase tracking-wider">{u.class || 'No Class'}</div>
+                                            <div className="text-xs text-slate-400 font-medium uppercase tracking-wider">
+                                              {formatClassesLabel(u)}
+                                            </div>
                                         </div>
                                     </button>
                                 );

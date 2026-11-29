@@ -21,6 +21,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { playSuccessSound } from '@/utils/audio';
 import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
+import { distinctClassNamesFromUsers, formatClassesLabel, getUserClasses } from '@/lib/users/classMembership';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
 import { markListedHomeworkHandedIn } from '@/lib/homework/englishMissing';
 
@@ -90,7 +91,7 @@ export function MorningDutiesPage() {
 
     // Active class state (default to 4A or URL param or user class)
     const [selectedClass, setSelectedClass] = useState<string>(() => {
-        return searchParams.get('class') || user?.class || PREFERRED_DEFAULT_CLASS;
+        return searchParams.get('class') || getUserClasses(user)[0] || PREFERRED_DEFAULT_CLASS;
     });
 
     // Roster and Settings State
@@ -165,11 +166,10 @@ export function MorningDutiesPage() {
             try {
                 const { data } = await supabase
                     .from('users')
-                    .select('class')
-                    .not('class', 'is', null);
+                    .select('classes');
                 if (data) {
-                    const unique = Array.from(new Set(data.map(d => d.class))).filter((c): c is string => !!c && !isArchivedClassName(c));
-                    setAllAvailableClasses(unique.sort());
+                    const unique = distinctClassNamesFromUsers(data).filter((c) => !isArchivedClassName(c));
+                    setAllAvailableClasses(unique);
                 }
             } catch (err) {
                 console.warn('Failed to load class list', err);
@@ -196,8 +196,8 @@ export function MorningDutiesPage() {
             // 2. Fetch Users in Class
             const { data: usersData, error: usersError } = await supabase
                 .from('users')
-                .select('id, display_name, class, class_number, group_no, is_group_leader')
-                .eq('class', selectedClass)
+                .select('id, display_name, classes, class_number, group_no, is_group_leader')
+                .contains('classes', [selectedClass])
                 .eq('role', 'user')
                 .order('class_number', { ascending: true });
 
@@ -218,7 +218,7 @@ export function MorningDutiesPage() {
                 return {
                     id: u.id,
                     display_name: u.display_name,
-                    class: u.class,
+                    class: formatClassesLabel(u),
                     class_number: u.class_number,
                     group_no: u.group_no,
                     is_group_leader: u.is_group_leader,

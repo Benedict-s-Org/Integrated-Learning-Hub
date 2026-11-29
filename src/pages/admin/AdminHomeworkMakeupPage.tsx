@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { AlertCircle, ChevronDown, ChevronRight, Loader2, BookOpen, Clock, Calendar, CheckCircle2 } from 'lucide-react';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 interface MissingItemLog {
     id: string;
@@ -40,7 +41,7 @@ export const AdminHomeworkMakeupPage: React.FC = () => {
             // Fetch all logs where missing_items is not null
             let query = supabase
                 .from('morning_duty_logs')
-                .select('id, log_date, student_id, missing_items, student:users(display_name, class, class_number, username)')
+                .select('id, log_date, student_id, missing_items, student:users(display_name, classes, class_number, username)')
                 .not('missing_items', 'is', null)
                 .order('log_date', { ascending: false });
 
@@ -48,12 +49,15 @@ export const AdminHomeworkMakeupPage: React.FC = () => {
             if (error) throw error;
 
             // We do class filtering on the client since student is an inner join object and sometimes we want ALL
-            let filteredData = (data || []).filter((log: any) => 
-                !log.student || !log.student.class || !isArchivedClassName(log.student.class)
-            );
+            let filteredData = (data || []).filter((log: any) => {
+                if (!log.student) return false;
+                const roster = getUserClasses(log.student);
+                if (roster.length > 0 && roster.every((c) => isArchivedClassName(c))) return false;
+                return true;
+            });
             if (filterClass && filterClass.toUpperCase() !== 'ALL') {
-                filteredData = filteredData.filter((log: any) => 
-                    log.student && log.student.class && log.student.class.toUpperCase() === filterClass.toUpperCase()
+                filteredData = filteredData.filter((log: any) =>
+                    log.student && userBelongsToClass(log.student, filterClass),
                 );
             }
 

@@ -9,6 +9,13 @@ import { CMSManager } from '../admin/CMSManager';
 import { ArchiveClassModal } from '../admin/ArchiveClassModal';
 import { Globe } from 'lucide-react';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import {
+  formatClassesLabel,
+  getActiveUserClasses,
+  getUserClasses,
+  normalizeClasses,
+  userBelongsToClass,
+} from '@/lib/users/classMembership';
 
 interface User {
   id: string;
@@ -142,10 +149,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setUsers(
         (data.users || [])
           .map((u: any) => {
-            const isArchived = isArchivedClassName(u.class);
+            const active = getActiveUserClasses(u, isArchivedClassName);
             return {
               ...u,
-              class: isArchived ? null : u.class,
+              classes: active,
+              class: formatClassesLabel({ classes: active }),
               class_number: isArchived ? null : profileMap[u.id],
               qr_token: qrTokenMap[u.id]
             };
@@ -198,7 +206,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           body: {
             adminUserId: currentUser?.id,
             userId,
-            class: batchClassName.trim(),
+            classes: normalizeClasses([batchClassName.trim()]),
           }
         });
 
@@ -252,7 +260,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         errors.push(`Line ${index + 1}: Password must be at least 6 characters`);
       }
 
-      valid.push({ username, password, display_name, class: userClass });
+      valid.push({
+        username,
+        password,
+        display_name,
+        classes: normalizeClasses(userClass ? userClass.split(/[,，]/).map((s) => s.trim()) : []),
+      });
     });
 
     setValidationErrors(errors);
@@ -312,7 +325,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setEditUsername(user.username);
     setEditDisplayName(user.display_name || '');
     setEditRole(user.role);
-    setEditClass(user.class || '');
+    setEditClass(formatClassesLabel(user));
     // @ts-ignore
     setEditClassNumber(user.class_number?.toString() || '');
     setEditPassword('');
@@ -339,7 +352,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           username: editUsername,
           display_name: editDisplayName,
           role: editRole,
-          class: editClass,
+          classes: normalizeClasses(editClass.split(/[,，]/)),
           // @ts-ignore
           classNumber: editClassNumber ? parseInt(editClassNumber) : null,
         }
@@ -524,15 +537,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const filteredAndSortedUsers = users
     .filter(user => {
       if (filterClass === 'all') return true;
-      if (filterClass === 'unassigned') return !user.class;
-      return user.class === filterClass;
+      if (filterClass === 'unassigned') return getUserClasses(user).length === 0;
+      return userBelongsToClass(user, filterClass);
     })
     .sort((a, b) => {
       let comparison = 0;
       if (sortBy === 'username') {
         comparison = a.username.localeCompare(b.username);
       } else if (sortBy === 'class') {
-        comparison = (a.class || '').localeCompare(b.class || '');
+        comparison = formatClassesLabel(a).localeCompare(formatClassesLabel(b));
         if (comparison === 0) {
           comparison = (a.class_number || 0) - (b.class_number || 0);
         }
@@ -543,7 +556,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     });
 
   const uniqueClasses = Array.from(
-    new Set(users.map(u => u.class).filter((c): c is string => Boolean(c)))
+    new Set(users.flatMap((u) => getUserClasses(u)))
   ) as string[];
 
   return (
@@ -820,8 +833,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <div className="text-slate-700">{user.display_name || user.username}</div>
                     </td>
                     <td className="px-6 py-4">
-                      <div className={`text-sm font-medium ${user.class ? 'text-blue-600' : 'text-slate-400 italic'}`}>
-                        {user.class || 'No Class'}
+                      <div
+                        className={`text-sm font-medium ${
+                          getUserClasses(user).length > 0 ? 'text-blue-600' : 'text-slate-400 italic'
+                        }`}
+                      >
+                        {formatClassesLabel(user)}
                       </div>
                     </td>
                     <td className="px-6 py-4">

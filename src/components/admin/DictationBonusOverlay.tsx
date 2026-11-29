@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { X, Trophy, Check } from 'lucide-react';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 interface Student {
     id: string;
     display_name: string | null;
     avatar_url: string | null;
     avatar_config?: any;
-    class?: string | null;
+    classes?: string[] | null;
     class_number?: number | null;
 }
 
@@ -123,7 +124,7 @@ export function DictationBonusOverlay({ isOpen, onClose, students, onAwardBulk }
                                                     {student.display_name || 'Student'}
                                                 </span>
                                                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                                                    {student.class || 'No Class'} {student.class_number ? `#${student.class_number}` : ''}
+                                                    {formatClassesLabel(student, 'No Class')} {student.class_number ? `#${student.class_number}` : ''}
                                                 </span>
                                             </div>
                                         </div>

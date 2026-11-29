@@ -5,6 +5,7 @@ import { ProofreadingPractice } from '../../types';
 import { supabase } from '@/integrations/supabase/client';
 import ProofreadingPracticeComponent from '../ProofreadingPractice/ProofreadingPractice';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 interface User {
   id: string;
@@ -59,7 +60,11 @@ export const ProofreadingAssignment: React.FC<ProofreadingAssignmentProps> = ({ 
 
       if (!data) throw new Error('No data returned');
 
-      const nonAdminUsers = (data.users || []).filter((u: User) => u.role !== 'admin' && !isArchivedClassName(u.class));
+      const nonAdminUsers = (data.users || []).filter((u: User) => {
+        if (u.role === 'admin') return false;
+        const list = getUserClasses(u);
+        return list.length === 0 || list.some((c) => !isArchivedClassName(c));
+      });
       setUsers(nonAdminUsers);
 
       const { data: assignmentsResult, error: assignmentsError } = await supabase.functions.invoke('proofreading-assignments/list', {
@@ -100,21 +105,21 @@ export const ProofreadingAssignment: React.FC<ProofreadingAssignmentProps> = ({ 
   };
 
   const availableClasses = Array.from(
-    new Set(users.map((u) => u.class).filter((c): c is string => Boolean(c) && c !== 'Unassigned' && !isArchivedClassName(c)))
+    new Set(users.flatMap((u) => getUserClasses(u)).filter((c) => c !== 'Unassigned' && !isArchivedClassName(c)))
   ).sort();
 
   const filteredUsers = users.filter((u) => {
     if (classFilter === 'unassigned') {
-      if (u.class && u.class !== 'Unassigned') return false;
+      if (getUserClasses(u).length > 0) return false;
     } else if (classFilter !== 'all') {
-      if (u.class !== classFilter) return false;
+      if (!userBelongsToClass(u, classFilter)) return false;
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const match =
         (u.display_name || '').toLowerCase().includes(q) ||
         (u.username || '').toLowerCase().includes(q) ||
-        (u.class || '').toLowerCase().includes(q);
+        formatClassesLabel(u).toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -327,7 +332,7 @@ export const ProofreadingAssignment: React.FC<ProofreadingAssignmentProps> = ({ 
                 {(() => {
                   const groups: Record<string, User[]> = {};
                   filteredUsers.forEach(u => {
-                    const className = u.class || 'Unassigned';
+                    const className = formatClassesLabel(u);
                     if (!groups[className]) groups[className] = [];
                     groups[className].push(u);
                   });

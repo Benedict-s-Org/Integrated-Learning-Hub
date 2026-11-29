@@ -5,6 +5,7 @@ import { CalendarDays, Save, RefreshCw, BookOpen, UserCheck, Coffee, Utensils, L
 import { supabase } from '@/integrations/supabase/client';
 import { PREFERRED_DEFAULT_CLASS, pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers } from '@/lib/users/classMembership';
 
 type TimetableData = Record<string, string>; // key: "lessonNum_dayIndex"
 
@@ -26,11 +27,9 @@ export default function AdminTimetablePage() {
     }, [selectedClass]);
 
     const fetchClasses = async () => {
-        const { data } = await (supabase.from('users' as any) as any).select('class').not('class', 'is', null);
+        const { data } = await (supabase.from('users' as any) as any).select('classes');
         if (data) {
-            const uniqueClasses = Array.from(new Set(data.map((d: any) => d.class)))
-                .filter((c: any): c is string => !!c && !isArchivedClassName(c))
-                .sort();
+            const uniqueClasses = distinctClassNamesFromUsers(data).filter((c) => !isArchivedClassName(c));
             setClasses(uniqueClasses as string[]);
             if (uniqueClasses.length > 0) {
                 setSelectedClass(pickDefaultClass(uniqueClasses as string[]));

@@ -6,6 +6,11 @@ import {
   fetchStudentsForAssignment,
 } from '../../lib/learningSystem/assignmentService';
 import type { LearningSystemGradeKey } from '../../lib/learningSystem/types';
+import {
+  formatClassesLabel,
+  getUserClasses,
+  userBelongsToClass,
+} from '@/lib/users/classMembership';
 
 const GRADE_OPTIONS: LearningSystemGradeKey[] = ['P.1', 'P.2', 'P.3', 'P.4'];
 
@@ -16,7 +21,7 @@ interface Props {
 export const LearningSystemAssignModal: React.FC<Props> = ({ onClose }) => {
   const { user } = useAuth();
   const [students, setStudents] = useState<
-    { id: string; display_name: string | null; username: string; class: string | null }[]
+    { id: string; display_name: string | null; username: string; classes: string[] }[]
   >([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,7 +38,15 @@ export const LearningSystemAssignModal: React.FC<Props> = ({ onClose }) => {
     void (async () => {
       setLoading(true);
       try {
-        setStudents(await fetchStudentsForAssignment());
+        const rows = await fetchStudentsForAssignment();
+        setStudents(
+          rows.map((r) => ({
+            id: r.id,
+            display_name: r.display_name,
+            username: r.username,
+            classes: r.classes,
+          })),
+        );
       } catch (err: any) {
         setError(err?.message || 'Could not load students.');
       } finally {
@@ -42,24 +55,27 @@ export const LearningSystemAssignModal: React.FC<Props> = ({ onClose }) => {
     })();
   }, []);
 
-  const classes = useMemo(
-    () =>
-      [...new Set(students.map((s) => s.class).filter((c): c is string => Boolean(c)))].sort(),
-    [students]
-  );
+  const classes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of students) {
+      getUserClasses(s).forEach((c) => set.add(c));
+    }
+    return [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [students]);
 
   const filtered = students.filter((s) => {
+    const roster = getUserClasses(s);
     const matchesClass =
       classFilter === 'all'
         ? true
         : classFilter === 'unassigned'
-          ? !s.class
-          : s.class === classFilter;
+          ? roster.length === 0
+          : userBelongsToClass(s, classFilter);
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       (s.display_name || '').toLowerCase().includes(q) ||
       (s.username || '').toLowerCase().includes(q) ||
-      (s.class || '').toLowerCase().includes(q);
+      formatClassesLabel(s, '').toLowerCase().includes(q);
     return matchesClass && matchesSearch;
   });
 
@@ -227,7 +243,7 @@ export const LearningSystemAssignModal: React.FC<Props> = ({ onClose }) => {
                           {s.display_name || s.username}
                         </p>
                         <p className="text-xs text-slate-500 truncate">
-                          {s.class || 'No class'} · {s.username}
+                          {formatClassesLabel(s, 'No class')} · {s.username}
                         </p>
                       </div>
                     </button>

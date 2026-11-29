@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { normalizeClasses } from '@/lib/users/classMembership';
 
 export function isClassManaged(
   className: string,
@@ -32,15 +33,14 @@ export function filterClassNameList(
   return classNames.filter((name) => set.has(name));
 }
 
-/** Prefer assignment rows; if none, fall back to the staff user's own class field. */
+/** Prefer assignment rows; if none, fall back to the staff user's classes[] (or legacy class). */
 export function resolveManagedClassIds(
   assigned: string[],
-  fallbackClassName?: string | null,
+  fallbackClassNameOrClasses?: string | string[] | null,
 ): string[] {
   const unique = [...new Set(assigned.map((name) => name.trim()).filter(Boolean))];
   if (unique.length > 0) return unique;
-  const fallback = (fallbackClassName || '').trim();
-  return fallback ? [fallback] : [];
+  return normalizeClasses(fallbackClassNameOrClasses);
 }
 
 async function fetchAssignmentsFromTable(userId: string): Promise<string[]> {
@@ -73,7 +73,7 @@ async function fetchAssignmentsFromEdge(userId: string, accessToken?: string): P
 export async function fetchManagedClassIds(
   userId: string,
   accessToken?: string,
-  fallbackClassName?: string | null,
+  fallbackClassNameOrClasses?: string | string[] | null,
 ): Promise<string[]> {
   let assigned: string[] = [];
 
@@ -91,5 +91,5 @@ export async function fetchManagedClassIds(
     }
   }
 
-  return resolveManagedClassIds(assigned, fallbackClassName);
+  return resolveManagedClassIds(assigned, fallbackClassNameOrClasses);
 }

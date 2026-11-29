@@ -35,6 +35,7 @@ import {
 } from '@/lib/homework/missingLedger';
 import { fetchManagedClassIds, filterClassNameList } from '@/lib/staff/managedClasses';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 import { getHKTodayString } from '@/utils/dateUtils';
 
 type RawLog = {
@@ -47,7 +48,8 @@ type RawLog = {
   student?: {
     display_name: string | null;
     username?: string | null;
-    class: string | null;
+    classes?: string[] | null;
+    class?: string | null;
     class_number: number | string | null;
   } | null;
 };
@@ -56,7 +58,8 @@ type RosterRow = {
   id: string;
   display_name: string | null;
   username: string | null;
-  class: string | null;
+  classes?: string[] | null;
+  class?: string | null;
   class_number: number | string | null;
 };
 
@@ -108,14 +111,11 @@ export function MissingHomeworkLedger() {
       try {
         const { data: classRows, error: classError } = await homeworkDb
           .from('users')
-          .select('class')
-          .not('class', 'is', null);
+          .select('classes');
         if (classError) throw classError;
-        let classNames = [...new Set(((classRows || []) as { class?: string | null }[]).map((row) => row.class).filter((name): name is string => !!name))]
-          .filter((name) => !isArchivedClassName(name))
-          .sort((a, b) => a.localeCompare(b));
+        let classNames = distinctClassNamesFromUsers(classRows).filter((name) => !isArchivedClassName(name));
         if (!isAdmin && user?.id) {
-          const managed = await fetchManagedClassIds(user.id, session?.access_token, user.class);
+          const managed = await fetchManagedClassIds(user.id, session?.access_token, user.classes ?? user.class);
           classNames = filterClassNameList(classNames, managed, false);
         }
         const effectiveFilter = (!isAdmin && (classFilter === 'all' || !classNames.includes(classFilter)))
@@ -142,24 +142,31 @@ export function MissingHomeworkLedger() {
 
         let rosterQuery = homeworkDb
           .from('users')
-          .select('id, display_name, username, class, class_number')
+          .select('id, display_name, username, classes, class_number')
           .eq('role', 'user');
-        if (effectiveFilter !== 'all') rosterQuery = rosterQuery.eq('class', effectiveFilter);
+        if (effectiveFilter !== 'all') rosterQuery = rosterQuery.contains('classes', [effectiveFilter]);
         const { data: rosterRows, error: rosterError } = await rosterQuery;
         if (rosterError) throw rosterError;
         const roster = ((rosterRows || []) as RosterRow[])
-          .filter((row) => row.id && row.class && !isArchivedClassName(row.class))
+          .filter((row) => {
+            if (!row.id) return false;
+            const names = getUserClasses(row);
+            if (names.length === 0) return false;
+            if (names.every((c) => isArchivedClassName(c))) return false;
+            if (effectiveFilter !== 'all') return userBelongsToClass(row, effectiveFilter);
+            return true;
+          })
           .map((row) => ({
             id: row.id,
             name: row.display_name || 'Unknown',
-            className: row.class || '',
+            className: effectiveFilter !== 'all' ? effectiveFilter : (getUserClasses(row)[0] || ''),
             classNumber: Number(row.class_number) || 0,
             username: row.username,
           }));
 
         let query = homeworkDb
           .from('morning_duty_logs')
-          .select('id, log_date, class, student_id, status, missing_items, student:users(display_name, username, class, class_number)');
+          .select('id, log_date, class, student_id, status, missing_items, student:users(display_name, username, classes, class_number)');
         if (effectiveFilter !== 'all') query = query.eq('class', effectiveFilter);
         const { data, error: logError } = await query;
         if (logError) throw logError;
@@ -170,7 +177,7 @@ export function MissingHomeworkLedger() {
           .map((log) => ({
             id: log.id,
             logDate: log.log_date,
-            className: log.class || log.student?.class || '',
+            className: log.class || getUserClasses(log.student || null)[0] || '',
             studentId: log.student_id,
             studentName: log.student?.display_name || 'Unknown',
             classNumber: Number(log.student?.class_number) || 0,

@@ -8,11 +8,13 @@ import {
   type MissingLogInput,
 } from '@/lib/homework/missingLedger';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 type StudentRow = {
   id: string;
   display_name: string | null;
-  class: string | null;
+  classes?: string[] | null;
+  class?: string | null;
   class_number: number | string | null;
 };
 
@@ -36,13 +38,13 @@ export type EnglishHomeworkState = {
 export async function fetchEnglishHomeworkState(className?: string): Promise<EnglishHomeworkState> {
   let studentQuery = homeworkDb
     .from('users')
-    .select('id, display_name, class, class_number')
+    .select('id, display_name, classes, class_number')
     .eq('role', 'user');
   let markQuery = homeworkDb
     .from('english_homework_checks')
       .select('class_name, record_date, subject, item_name, student_id, handed_in, is_late');
   if (className && className !== 'all') {
-    studentQuery = studentQuery.eq('class', className);
+    studentQuery = studentQuery.contains('classes', [className]);
     markQuery = markQuery.eq('class_name', className);
   }
 
@@ -50,14 +52,25 @@ export async function fetchEnglishHomeworkState(className?: string): Promise<Eng
   if (studentsRes.error) throw studentsRes.error;
   if (marksRes.error) throw marksRes.error;
 
+  const scopedClass = className && className !== 'all' ? className : null;
   const students = ((studentsRes.data || []) as StudentRow[])
-    .filter((row) => row.id && row.class && !isArchivedClassName(row.class))
-    .map((row) => ({
-      id: row.id,
-      name: row.display_name || 'Unknown',
-      className: row.class || '',
-      classNumber: Number(row.class_number) || 0,
-    }));
+  .filter((row) => {
+      if (!row.id) return false;
+      const userClasses = getUserClasses(row);
+      if (userClasses.length === 0) return false;
+      if (userClasses.every((c) => isArchivedClassName(c))) return false;
+      if (scopedClass) return userBelongsToClass(row, scopedClass);
+      return true;
+    })
+    .flatMap((row) => {
+      const names = scopedClass ? [scopedClass] : getUserClasses(row).filter((c) => !isArchivedClassName(c));
+      return names.map((cn) => ({
+        id: row.id,
+        name: row.display_name || 'Unknown',
+        className: cn,
+        classNumber: Number(row.class_number) || 0,
+      }));
+    });
   const marks: EnglishMark[] = ((marksRes.data || []) as MarkRow[]).map((row) => ({
     className: row.class_name,
     date: row.record_date,

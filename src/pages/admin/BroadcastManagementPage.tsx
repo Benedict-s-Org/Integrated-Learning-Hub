@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { getHKTodayString } from '@/utils/dateUtils';
 import { pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 interface Student {
     id: string;
@@ -88,8 +89,15 @@ export default function BroadcastManagementPage() {
             if (classes.length > 0) setActiveClass(pickDefaultClass(classes));
 
             // Fetch students
-            const { data: studentData } = await (supabase as any).from('users').select('id, display_name, class').not('class', 'is', null);
-            if (studentData) setStudents(studentData.filter((s: any) => !isArchivedClassName(s.class)));
+            const { data: studentData } = await (supabase as any).from('users').select('id, display_name, classes');
+            if (studentData) {
+              setStudents(
+                studentData.filter((s: any) => {
+                  const list = getUserClasses(s);
+                  return list.length === 0 || list.some((c) => !isArchivedClassName(c));
+                }),
+              );
+            }
 
             // Fetch Settings
             const { data: configData } = await (supabase as any)
@@ -598,13 +606,16 @@ export default function BroadcastManagementPage() {
                                                 </label>
                                                 <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 max-h-[150px] overflow-y-auto">
                                                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                                        {students.filter(s => s.class === publishTargetClass).map(student => (
+                                                        {students.filter(s => userBelongsToClass(s, publishTargetClass)).map(student => (
                                                             <div
                                                                 key={student.id}
                                                                 onClick={() => {
                                                                     const newMap = new Map(publishTargetStudents);
                                                                     if (newMap.has(student.id)) newMap.delete(student.id);
-                                                                    else newMap.set(student.id, { name: student.display_name, className: student.class });
+                                                                    else newMap.set(student.id, {
+                                                                      name: student.display_name,
+                                                                      className: publishTargetClass,
+                                                                    });
                                                                     setPublishTargetStudents(newMap);
                                                                 }}
                                                                 className={`flex items-center gap-2 p-2 rounded-lg border-2 cursor-pointer transition-colors

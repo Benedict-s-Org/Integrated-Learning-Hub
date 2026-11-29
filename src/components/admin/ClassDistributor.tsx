@@ -23,6 +23,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { AvatarRenderer } from '../avatar/AvatarRenderer';
 import { AvatarImageItem, UserAvatarConfig } from '../avatar/avatarParts';
 import { QuickRewardToolbar } from './QuickRewardToolbar';
+import { getUserClasses } from '@/lib/users/classMembership';
 
 interface UserWithCoins {
     id: string;
@@ -225,7 +226,7 @@ function UserItemComponent({
                             studentId={user.id}
                             onQuickAward={onQuickAward}
                             availableRewards={availableRewards || []}
-                            className={className || user.class}
+                            className={className || getUserClasses(user)[0] || ''}
                             externalShortcuts={shortcuts || undefined}
                         />
                     )}

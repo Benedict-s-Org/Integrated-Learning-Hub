@@ -15,6 +15,7 @@ import { Trophy, Activity, Users, Clock, Loader2, RefreshCw } from 'lucide-react
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { PREFERRED_DEFAULT_CLASS, pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 interface ClassSummary {
   class_name: string;
@@ -339,7 +340,9 @@ export function AdminAnalyticsPage() {
                                 <div className="flex items-center gap-2">
                                   <span className="text-slate-400 font-normal w-4">{idx + 1}.</span>
                                   {student.display_name} 
-                                  {student.class && <span className="text-xs text-slate-400">({student.class})</span>}
+                                  {formatClassesLabel(student) !== 'Unassigned' && (
+                                    <span className="text-xs text-slate-400">({formatClassesLabel(student)})</span>
+                                  )}
                                 </div>
                               </td>
                                <td className="px-4 py-3 text-center">

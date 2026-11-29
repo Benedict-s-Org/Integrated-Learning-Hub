@@ -290,9 +290,9 @@ async function handleBootstrap(
   const { data: users, error } = await sb
     .from("users")
     .select(
-      "id, username, display_name, role, class, class_number, created_at, ecas, avatar_url",
+      "id, username, display_name, role, classes, class_number, created_at, ecas, avatar_url",
     )
-    .eq("class", targetClass)
+    .contains("classes", [targetClass])
     .eq("role", "user")
     .order("class_number", { ascending: true });
 
@@ -317,7 +317,8 @@ async function handleBootstrap(
       username: u.username,
       display_name: u.display_name || u.username,
       role: u.role,
-      class: u.class,
+      classes: u.classes || [],
+      class: Array.isArray(u.classes) && u.classes.length ? u.classes[0] : null,
       class_number: u.class_number,
       created_at: u.created_at,
       ecas: u.ecas || [],
@@ -365,10 +366,11 @@ async function assertStudentInClass(
 ): Promise<boolean> {
   const { data } = await sb
     .from("users")
-    .select("id, class")
+    .select("id, classes")
     .eq("id", userId)
     .maybeSingle();
-  return !!data && data.class === targetClass;
+  const list = Array.isArray(data?.classes) ? data.classes : [];
+  return !!data && list.includes(targetClass);
 }
 
 async function handleAction(

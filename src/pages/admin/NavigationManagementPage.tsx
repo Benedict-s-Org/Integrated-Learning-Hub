@@ -18,6 +18,7 @@ import { useNavigationSettings } from '@/context/NavigationSettingsContext';
 import { UserProfile } from '@/types';
 import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, formatClassesLabel, userBelongsToClass } from '@/lib/users/classMembership';
 
 export const NavigationManagementPage: React.FC = () => {
     const navigate = useNavigate();
@@ -39,8 +40,8 @@ export const NavigationManagementPage: React.FC = () => {
                 const { data, error } = await (supabase
                     .from('users' as any)
                     .select('*')
-                    .order('class', { ascending: true })
-                    .order('class_number', { ascending: true }) as any);
+                    .order('class_number', { ascending: true })
+                    .order('display_name', { ascending: true }) as any);
 
                 if (error) throw error;
                 const userData = (data as UserProfile[]);
@@ -73,7 +74,7 @@ export const NavigationManagementPage: React.FC = () => {
                                  username.toLowerCase().includes(searchQuery.toLowerCase()) ||
                                  email.toLowerCase().includes(searchQuery.toLowerCase());
             
-            const matchesClass = filterClass === 'all' || user.class === filterClass;
+            const matchesClass = filterClass === 'all' || userBelongsToClass(user, filterClass);
             return matchesSearch && matchesClass;
         });
     }, [users, searchQuery, filterClass]);
@@ -244,7 +245,7 @@ export const NavigationManagementPage: React.FC = () => {
     };
 
     const classes = useMemo(() => {
-        const uniqueClasses = Array.from(new Set(users.map(u => u.class).filter((c): c is string => Boolean(c))));
+        const uniqueClasses = distinctClassNamesFromUsers(users).filter((c) => !isArchivedClassName(c));
         return uniqueClasses.sort();
     }, [users]);
 
@@ -400,7 +401,7 @@ export const NavigationManagementPage: React.FC = () => {
                                                             <span className="text-sm font-bold text-gray-900 line-clamp-1">{user.display_name || 'Unnamed User'}</span>
                                                             <div className="flex items-center gap-2 mt-0.5">
                                                                 <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold uppercase tracking-tight">
-                                                                    {user.class || 'N/A'}
+                                                                    {formatClassesLabel(user, 'N/A')}
                                                                 </span>
                                                                 <span className="text-[10px] text-gray-400 font-medium">#{user.class_number || '-'}</span>
                                                             </div>

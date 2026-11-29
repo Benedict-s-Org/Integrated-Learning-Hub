@@ -16,6 +16,7 @@ import { ImportedQuestion } from '../utils/importParsers';
 import { useSuperAdmin } from '@/hooks/useSuperAdmin';
 import { pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers } from '@/lib/users/classMembership';
 
 // Inject custom dictionary
 if (AR && AR.DICTIONARIES && !AR.DICTIONARIES.DICT_4X4_1000) {
@@ -97,14 +98,10 @@ export function InteractiveScanQuizPage() {
     };
 
     const fetchClasses = async () => {
-        let query = supabase.from('users' as any).select('class, managed_by_id').not('class', 'is', null);
-        const { data } = await query;
+        const { data } = await supabase.from('users' as any).select('classes, managed_by_id');
         if (data) {
-            // Standard admins only see classes from their managed students
             const filtered = isSuperAdmin ? data : data.filter((d: any) => d.managed_by_id === user?.id);
-            const uniqueClasses = Array.from(new Set(filtered.map((d: any) => d.class)))
-                .filter((c: any): c is string => !!c && !isArchivedClassName(c))
-                .sort();
+            const uniqueClasses = distinctClassNamesFromUsers(filtered).filter((c) => !isArchivedClassName(c));
             setClasses(uniqueClasses as string[]);
             if (uniqueClasses.length > 0) setSelectedClass(pickDefaultClass(uniqueClasses as string[]));
         }

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
 import { AuthContextType, UserProfile } from '../types';
 import { supabase } from '../lib/supabase';
+import { getUserClasses, normalizeClasses } from '@/lib/users/classMembership';
 import { Session, User } from '@supabase/supabase-js';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -27,6 +28,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       created_at: supabaseUser.created_at,
       updated_at: supabaseUser.updated_at || supabaseUser.created_at,
       accent_preference: supabaseUser.user_metadata?.accent_preference || 'en-GB',
+      classes: normalizeClasses(
+        supabaseUser.user_metadata?.classes ?? supabaseUser.user_metadata?.class,
+      ),
       class: supabaseUser.user_metadata?.class,
       // Default permissions to true for simplicity or based on role
       can_access_proofreading: true,

@@ -8,11 +8,16 @@ import { fetchManagedClassIds, filterClassNameList } from '@/lib/staff/managedCl
 import { playSuccessSound } from '@/utils/audio';
 import { PREFERRED_DEFAULT_CLASS, pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import {
+    distinctClassNamesFromUsers,
+    getUserClasses,
+    userBelongsToClass,
+} from '@/lib/users/classMembership';
 
 interface Student {
     id: string;
     display_name: string | null;
-    class: string | null;
+    classes?: string[] | null;
     class_number: number | null;
 }
 
@@ -68,24 +73,32 @@ export default function AdminHomeworkRecordPage({ embedded = false }: { embedded
         try {
             const { data: userData, error: userError } = await (supabase
                 .from('users')
-                .select('id, display_name, class, class_number') as any)
-                .order('class', { ascending: true })
+                .select('id, display_name, classes, class_number') as any)
                 .order('class_number', { ascending: true });
 
             if (userError) throw userError;
             const rawStudents = (userData || []) as Student[];
-            let studentsData = rawStudents.filter((u: Student) => !isArchivedClassName(u.class));
+            let studentsData = rawStudents.filter((u: Student) => {
+                const names = getUserClasses(u);
+                if (names.length === 0) return true;
+                return names.some((c) => !isArchivedClassName(c));
+            });
 
-            let uniqueClasses: string[] = Array.from(new Set(studentsData
-                .map((u: Student) => u.class)
-                .filter((c: string | null): c is string => !!c && !isArchivedClassName(c))))
-                .sort();
+            let uniqueClasses = distinctClassNamesFromUsers(studentsData).filter(
+                (c) => !isArchivedClassName(c),
+            );
 
             if (!isAdmin && user?.id) {
-                const managed = await fetchManagedClassIds(user.id, session?.access_token, user.class);
+                const managed = await fetchManagedClassIds(
+                    user.id,
+                    session?.access_token,
+                    user.classes ?? user.class,
+                );
                 uniqueClasses = filterClassNameList(uniqueClasses, managed, false);
                 const managedSet = new Set(uniqueClasses);
-                studentsData = studentsData.filter((s) => !!s.class && managedSet.has(s.class));
+                studentsData = studentsData.filter((s) =>
+                    getUserClasses(s).some((c) => managedSet.has(c)),
+                );
             }
 
             setStudents(studentsData);
@@ -134,7 +147,7 @@ export default function AdminHomeworkRecordPage({ embedded = false }: { embedded
 
     const filteredStudents = useMemo(() => {
         return students.filter(s => {
-            const matchesClass = selectedClass === 'all' || s.class === selectedClass;
+            const matchesClass = selectedClass === 'all' || userBelongsToClass(s, selectedClass);
             const matchesSearch = !studentSearch ||
                 (s.display_name?.toLowerCase().includes(studentSearch.toLowerCase()) || false);
             return matchesClass && matchesSearch;

@@ -18,6 +18,7 @@ import {
 import { parseSubjectAssignments, type SubjectAssignmentMap } from '@/lib/homework/assignments';
 import { homeworkDb } from '@/lib/homework/client';
 import { classesWithAssignments, listedSummaryClasses, pickSummaryClass, type HomeworkClassRow, type SummaryClassRow } from '@/lib/homework/summaryClass';
+import { distinctClassNamesFromUsers } from '@/lib/users/classMembership';
 import { getHKTodayString, formatHKDate } from '@/utils/dateUtils';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
 
@@ -105,7 +106,7 @@ export default function AdminHomeworkSummaryPage() {
       try {
         const today = getHKTodayString();
         const [usersRes, classesRes, homeworkRes] = await Promise.all([
-          homeworkDb.from('users').select('class').not('class', 'is', null),
+          homeworkDb.from('users').select('classes'),
           homeworkDb.from('classes').select('name, is_archived'),
           homeworkDb.from('daily_homework').select('class_name, assignments, updated_at').eq('date', today),
         ]);
@@ -115,7 +116,7 @@ export default function AdminHomeworkSummaryPage() {
 
         const withHomework = classesWithAssignments((homeworkRes.data || []) as HomeworkClassRow[]);
         const uniqueClasses = listedSummaryClasses(
-          ((usersRes.data || []) as Array<{ class: string | null }>).map((row) => row.class),
+          distinctClassNamesFromUsers(usersRes.data as any),
           classesRes.error ? [] : ((classesRes.data || []) as SummaryClassRow[]),
           withHomework,
           isArchivedClassName,
@@ -150,8 +151,8 @@ export default function AdminHomeworkSummaryPage() {
       // 1. Fetch Students
       const { data: studentsData, error: studentsError } = await supabase
         .from('users')
-        .select('id, display_name, class, class_number')
-        .eq('class', selectedClass)
+        .select('id, display_name, classes, class_number')
+        .contains('classes', [selectedClass])
         .eq('role', 'user')
         .order('class_number', { ascending: true });
 

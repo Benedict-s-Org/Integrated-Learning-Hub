@@ -142,7 +142,7 @@ export async function fetchClassArchiveData(
   const { data: usersData, error: usersError } = await (supabase
     .from('users')
     .select('*')
-    .eq('class', className)
+    .contains('classes', [className])
     .order('seat_number', { ascending: true }) as any);
 
   if (usersError) {

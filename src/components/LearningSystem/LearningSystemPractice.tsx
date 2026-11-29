@@ -54,7 +54,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
 }) => {
   const { user } = useAuth();
   const isStaff = user?.role === 'admin' || user?.role === 'class_staff';
-  const derivedGrade = parseLearningSystemGradeKey(user?.class ?? null);
+  const derivedGrade = parseLearningSystemGradeKey(user?.classes ?? user?.class ?? null);
   const assignmentGrade =
     assignmentGradeKey && isLearningSystemGradeKey(assignmentGradeKey)
       ? assignmentGradeKey
@@ -116,7 +116,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
     try {
       const built = await startLearningSystemSession({
         userId: user.id,
-        className: user.class,
+        className: user?.classes?.[0] ?? user?.class ?? '',
         // Always pass an explicit grade so missing class metadata cannot block practice.
         gradeKeyOverride: gradeKey,
         assignmentId: assignmentId ?? null,

@@ -45,6 +45,13 @@ import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { getHKTodayString } from '@/utils/dateUtils';
 import { useSuperAdmin } from '@/hooks/useSuperAdmin';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import {
+  formatClassesLabel,
+  getActiveUserClasses,
+  getUserClasses,
+  normalizeClasses,
+  userBelongsToClass,
+} from '@/lib/users/classMembership';
 
 interface UserWithProfile {
   id: string;
@@ -60,7 +67,9 @@ interface UserWithProfile {
   daily_real_earned?: number;
   class_number: number | null;
   class_name?: string | null;
+  classes?: string[];
   previous_archived_class?: string | null;
+  archived_class_names?: string[];
   qr_token?: string;
   managed_by_id?: string | null;
   spelling_level?: number;
@@ -235,9 +244,15 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
           coins: roomData?.coins || 0,
           virtual_coins: roomData?.virtual_coins || 0,
           daily_real_earned: roomData?.daily_real_earned || 0,
-          class_number: isArchivedClassName(u.class) ? null : (u.class_number ?? u.seat_number ?? null),
-          class_name: isArchivedClassName(u.class) ? null : u.class,
-          previous_archived_class: isArchivedClassName(u.class) ? u.class : null,
+          class_number: (() => {
+            const active = getActiveUserClasses(u, isArchivedClassName);
+            if (active.length === 0 && getUserClasses(u).length > 0) return null;
+            return u.class_number ?? u.seat_number ?? null;
+          })(),
+          classes: getActiveUserClasses(u, isArchivedClassName),
+          class_name: formatClassesLabel({ classes: getActiveUserClasses(u, isArchivedClassName) }, ''),
+          archived_class_names: getUserClasses(u).filter((c) => isArchivedClassName(c)),
+          previous_archived_class: getUserClasses(u).find((c) => isArchivedClassName(c)) ?? null,
           qr_token: u.qr_token,
           managed_by_id: u.managed_by_id,
           spelling_level: u.spelling_level,
@@ -294,9 +309,14 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
     // 1. Filter by Class
     let classFiltered = baseUsers;
     if (filterClass === 'unassigned') {
-      classFiltered = baseUsers.filter(u => !u.class_name);
+      classFiltered = baseUsers.filter((u) => getUserClasses(u).length === 0);
     } else if (filterClass !== 'all') {
-      classFiltered = baseUsers.filter(u => u.class_name === filterClass || u.previous_archived_class === filterClass);
+      classFiltered = baseUsers.filter(
+        (u) =>
+          userBelongsToClass(u, filterClass) ||
+          u.archived_class_names?.includes(filterClass) ||
+          u.previous_archived_class === filterClass,
+      );
     }
 
     // 2. Filter by Search Query (matching name, username/email, auth_email, class, or class_number)
@@ -307,7 +327,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
         const displayName = (u.display_name || '').toLowerCase();
         const usernameOrEmail = (u.email || '').toLowerCase();
         const authEmail = (u.auth_email || '').toLowerCase();
-        const className = (u.class_name || '').toLowerCase();
+        const className = (u.classes?.join(', ') || u.class_name || '').toLowerCase();
         const classNumber = u.class_number != null ? u.class_number.toString() : '';
 
         return (
@@ -340,7 +360,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
       : (activeAdminId ? users.filter(u => u.managed_by_id === activeAdminId || u.id === activeAdminId) : []);
 
     return baseUsers.filter(u => {
-      if (u.class_name === filterClass) return false;
+      if (userBelongsToClass(u, filterClass)) return false;
       const displayName = (u.display_name || '').toLowerCase();
       const usernameOrEmail = (u.email || '').toLowerCase();
       const authEmail = (u.auth_email || '').toLowerCase();
@@ -362,12 +382,9 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
     });
 
     users.forEach(u => {
-      if (u.class_name) {
-        if (isArchivedClassName(u.class_name)) {
-          archivedSet.add(u.class_name);
-        } else {
-          activeSet.add(u.class_name);
-        }
+      for (const cn of getUserClasses(u)) {
+        if (isArchivedClassName(cn)) archivedSet.add(cn);
+        else activeSet.add(cn);
       }
       if (u.previous_archived_class) {
         archivedSet.add(u.previous_archived_class);
@@ -398,7 +415,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
   const handleEnterTableEditMode = () => {
     const buffer: Record<string, {
       display_name: string;
-      class_name: string;
+      classes: string[];
       class_number: string;
       spelling_level: number;
       reading_rearranging_level: number;
@@ -410,7 +427,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
     visibleUsers.forEach(u => {
       buffer[u.id] = {
         display_name: u.display_name || '',
-        class_name: u.class_name || '',
+        class_name: (u.classes?.length ? u.classes : getUserClasses(u)).join(', '),
         class_number: u.class_number != null ? u.class_number.toString() : '',
         spelling_level: u.spelling_level || 1,
         reading_rearranging_level: u.reading_rearranging_level || 1,
@@ -510,7 +527,8 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
       const edit = editBuffer[u.id];
       if (!edit) return false;
       const originalDisplayName = (u.display_name || '').trim();
-      const originalClass = (u.class_name || '').trim();
+      const originalClass = normalizeClasses((u.classes?.length ? u.classes : getUserClasses(u)).join(',')).join(', ');
+      const editClass = normalizeClasses(edit.class_name.split(/[,，]/)).join(', ');
       const originalNumber = u.class_number != null ? u.class_number.toString().trim() : '';
       const originalSpelling = u.spelling_level || 1;
       const originalUnscramble = u.reading_rearranging_level || 1;
@@ -522,7 +540,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
 
       return (
         edit.display_name.trim() !== originalDisplayName ||
-        edit.class_name.trim() !== originalClass ||
+        editClass !== originalClass ||
         edit.class_number.trim() !== originalNumber ||
         edit.spelling_level !== originalSpelling ||
         edit.reading_rearranging_level !== originalUnscramble ||
@@ -594,10 +612,11 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
         const edit = editBuffer[u.id];
         const rawNum = edit.class_number.trim();
         const parsedNum = rawNum === '' ? null : parseInt(rawNum, 10);
+        const parsedClasses = normalizeClasses(edit.class_name.split(/[,，]/));
         return {
           id: u.id,
           display_name: edit.display_name.trim(),
-          class: edit.class_name.trim() === '' ? null : edit.class_name.trim(),
+          classes: parsedClasses,
           classNumber: isNaN(parsedNum as any) ? null : parsedNum,
           spellingLevel: edit.spelling_level,
           readingRearrangingLevel: edit.reading_rearranging_level,
@@ -635,7 +654,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
           .from('users')
           .update({
             display_name: update.display_name || null,
-            class: update.class || null,
+            classes: update.classes,
             class_number: update.classNumber,
             spelling_level: update.spellingLevel,
             reading_rearranging_level: update.readingRearrangingLevel,
@@ -1156,14 +1175,12 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
                           userId: user.id,
                           id: user.id,
                           classNumber: index + 1,
-                          class: user.class_name
                         }));
 
-                        // Direct DB update safety net
+                        // Direct DB update safety net — class_number only (multi-class membership unchanged)
                         await Promise.all(updates.map(u =>
                           (supabase as any).from('users').update({
                             class_number: u.classNumber,
-                            ...(u.class ? { class: u.class } : {})
                           }).eq('id', u.userId)
                         ));
 
@@ -1422,7 +1439,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
                                     value={edit.class_name}
                                     onChange={(e) => handleBufferChange(user.id, 'class_name', e.target.value)}
                                     className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-bold text-blue-600 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-shadow"
-                                    placeholder="班別"
+                                    placeholder="Classes (comma-separated)"
                                   />
                                 </td>
                                 <td className="px-3 py-2 text-center">
@@ -1631,7 +1648,15 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
                               </td>
                               <td className="px-6 py-4">
                                 <div className="flex items-center gap-2 mb-1.5">
-                                  <span className="bg-blue-50 text-blue-600 px-2 py-1 rounded-md text-xs font-bold">{user.class_name || 'N/A'}</span>
+                                  <div className="flex flex-wrap gap-1">
+                                    {(user.classes?.length ? user.classes : getUserClasses(user)).length > 0 ? (
+                                      (user.classes?.length ? user.classes : getUserClasses(user)).map((cn) => (
+                                        <span key={cn} className="bg-blue-50 text-blue-600 px-2 py-0.5 rounded-md text-xs font-bold">{cn}</span>
+                                      ))
+                                    ) : (
+                                      <span className="text-slate-400 text-xs font-bold">Unassigned</span>
+                                    )}
+                                  </div>
                                   <span className="text-slate-400 font-medium">#{user.class_number || '-'}</span>
                                 </div>
                                 <div className="flex flex-wrap gap-1">

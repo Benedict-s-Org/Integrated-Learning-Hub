@@ -41,7 +41,7 @@ export function InteractiveQuizDashboard({ className }: InteractiveQuizDashboard
         const { data: usersData } = await supabase
             .from('users')
             .select('id, username')
-            .eq('class', className);
+            .contains('classes', [className]);
 
         if (usersData) {
             const { data: profiles } = await supabase

@@ -12,6 +12,7 @@ import {
 } from '@/lib/homework/assignments';
 import { supabase } from '@/lib/supabase';
 import { fetchManagedClassIds, filterClassNameList } from '@/lib/staff/managedClasses';
+import { distinctClassNamesFromUsers } from '@/lib/users/classMembership';
 import { getHKTodayString, getHKTomorrowString } from '@/utils/dateUtils';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
 
@@ -112,18 +113,12 @@ export function HomeworkItemsEditor() {
     try {
       const { data, error } = await (supabase
         .from('users')
-        .select('class') as any);
+        .select('classes') as any);
       if (error) throw error;
-      let unique = Array.from(
-        new Set(
-          (data || [])
-            .map((row: { class?: string | null }) => row.class)
-            .filter((name: string | null | undefined): name is string => !!name && !isArchivedClassName(name)),
-        ),
-      ).sort((a, b) => a.localeCompare(b)) as string[];
+      let unique = distinctClassNamesFromUsers(data).filter((name) => !isArchivedClassName(name));
 
       if (!isAdmin && user?.id) {
-        const managed = await fetchManagedClassIds(user.id, session?.access_token, user.class);
+        const managed = await fetchManagedClassIds(user.id, session?.access_token, user.classes ?? user.class);
         unique = filterClassNameList(unique, managed, false);
       }
 

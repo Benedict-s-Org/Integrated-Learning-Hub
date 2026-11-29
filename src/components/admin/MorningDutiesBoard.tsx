@@ -9,6 +9,7 @@ import { markListedHomeworkHandedIn, syncPartialMissingHomeworkTicks } from '@/l
 import { HomeworkMakeupModal } from '@/components/admin/homework/HomeworkMakeupModal';
 import { loadOutstandingHomeworkForStudent } from '@/lib/homework/loadOutstandingHomework';
 import type { OutstandingHomeworkItem } from '@/lib/homework/outstandingHomework';
+import { getUserClasses } from '@/lib/users/classMembership';
 
 interface UserWithCoins {
     id: string;
@@ -266,7 +267,7 @@ export const MorningDutiesBoard: React.FC<MorningDutiesBoardProps> = ({
         const target = {
             id: student.id,
             name: student.display_name || 'Student',
-            className: activeClass || student.class || '',
+            className: activeClass || getUserClasses(student)[0] || '',
         };
         // Always open a board-local modal (portaled to body) so PiP / overflow parents cannot hide it.
         setMakeupStudent(target);
