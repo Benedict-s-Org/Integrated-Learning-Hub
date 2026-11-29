@@ -12,19 +12,22 @@ interface AssignedProofreadingPracticesProps {
 }
 
 const AssignedProofreadingPractices: React.FC<AssignedProofreadingPracticesProps> = ({ onLoadContent }) => {
-  const { user } = useAuth();
+  const { user, isUserView } = useAuth();
   const [assignments, setAssignments] = useState<AssignedProofreadingPracticeContent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const canFetchStudentAssignments =
+    !!user?.id && !(isUserView && user.role === 'admin');
+
   useEffect(() => {
-    if (user?.id) {
+    if (canFetchStudentAssignments) {
       fetchAssignments();
     }
-  }, [user]);
+  }, [user?.id, canFetchStudentAssignments]);
 
   const fetchAssignments = async () => {
-    if (!user?.id) return;
+    if (!user?.id || !canFetchStudentAssignments) return;
 
     try {
       setError(null);

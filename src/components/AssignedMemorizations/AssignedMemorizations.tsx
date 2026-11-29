@@ -14,19 +14,22 @@ interface AssignedMemorizationsProps {
 
 
 const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadContent }) => {
-  const { user } = useAuth();
+  const { user, isUserView } = useAuth();
   const [assignments, setAssignments] = useState<AssignedMemorizationContent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const canFetchStudentAssignments =
+    !!user?.id && !(isUserView && user.role === 'admin');
+
   useEffect(() => {
-    if (user) {
+    if (canFetchStudentAssignments) {
       loadAssignments();
     }
-  }, [user]);
+  }, [user?.id, canFetchStudentAssignments]);
 
   const loadAssignments = async () => {
-    if (!user) return;
+    if (!user?.id || !canFetchStudentAssignments) return;
 
     setLoading(true);
     setError(null);

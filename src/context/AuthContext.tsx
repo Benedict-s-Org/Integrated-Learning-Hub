@@ -249,32 +249,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [testUserDisplayName, setTestUserDisplayName] = useState<string>('4atest');
   const [impersonatedAdminId, setImpersonatedAdminId] = useState<string | null>(null);
 
-  // Fetch test user ID for impersonation when admin switches to user view
+  // Prefetch Switch-to-User target while admin is signed in (avoid race on toggle)
   useEffect(() => {
-    if (sessionUser?.role === 'admin' && isUserView) {
-      supabase
-        .from('users' as any)
-        .select('id, display_name, navigation_permissions')
-        .eq('username', ADMIN_USER_VIEW_TARGET)
-        .maybeSingle()
-        .then(({ data }: any) => {
-          if (data) {
-            setTestUserId(data.id);
-            setTestUserDisplayName(data.display_name || '4atest');
-            if (data.navigation_permissions) {
-              setTestUserPermissions(data.navigation_permissions as Record<string, boolean>);
-            } else {
-              setTestUserPermissions({});
-            }
-          }
-        });
-    } else if (!isUserView) {
-      // Clear test user data when leaving user view
+    if (sessionUser?.role !== 'admin') {
       setTestUserId(null);
       setTestUserPermissions({});
       setTestUserDisplayName('4atest');
+      return;
     }
-  }, [sessionUser, isUserView]);
+
+    let cancelled = false;
+    supabase
+      .from('users' as any)
+      .select('id, display_name, navigation_permissions')
+      .eq('username', ADMIN_USER_VIEW_TARGET)
+      .maybeSingle()
+      .then(({ data }: any) => {
+        if (cancelled || !data) return;
+        setTestUserId(data.id);
+        setTestUserDisplayName(data.display_name || '4atest');
+        setTestUserPermissions(
+          (data.navigation_permissions as Record<string, boolean>) || {},
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUser?.id, sessionUser?.role]);
 
   // Check for super admin status for the real session user
   useEffect(() => {

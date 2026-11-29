@@ -66,21 +66,25 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
   onLoadLearningSystem,
   onLoadReading,
 }) => {
-  const { user } = useAuth();
+  const { user, isUserView } = useAuth();
   const [assignments, setAssignments] = useState<UnifiedAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
 
+  // Skip fetch while Switch-to-User is on but spoofed student id is not ready yet
+  const canFetchStudentAssignments =
+    !!user?.id && !(isUserView && user.role === 'admin');
+
   useEffect(() => {
-    if (user?.id) {
+    if (canFetchStudentAssignments) {
       fetchAssignments();
     }
-  }, [user?.id]);
+  }, [user?.id, canFetchStudentAssignments]);
 
   const fetchAssignments = async () => {
-    if (!user?.id) return;
+    if (!user?.id || !canFetchStudentAssignments) return;
 
     try {
       setLoading(true);
