@@ -314,27 +314,33 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => onPageChange('examFormatter')}
                                 />
                             )}
-                            <NavItem
-                                icon={ImageIcon}
-                                label="Vocab Image Picker"
-                                isActive={currentPage === 'vocabImagePicker'}
-                                onClick={() => onPageChange('vocabImagePicker')}
-                            />
-                            <NavItem
-                                icon={Volume2}
-                                label="Phonics Dashboard"
-                                isActive={currentPage === 'phonicsDashboard'}
-                                onClick={() => onPageChange('phonicsDashboard')}
-                            />
-                            <NavItem
-                                icon={Mic}
-                                label="Audio Repository"
-                                isActive={window.location.pathname === '/admin/audio-repo' || currentPage === 'audioManagement'}
-                                onClick={() => {
-                                    onPageChange('audioManagement');
-                                    navigate('/admin/audio-repo');
-                                }}
-                            />
+                            {isItemVisible('vocabImagePicker') && (
+                                <NavItem
+                                    icon={ImageIcon}
+                                    label="Vocab Image Picker"
+                                    isActive={currentPage === 'vocabImagePicker'}
+                                    onClick={() => onPageChange('vocabImagePicker')}
+                                />
+                            )}
+                            {isItemVisible('phonicsDashboard') && (
+                                <NavItem
+                                    icon={Volume2}
+                                    label="Phonics Dashboard"
+                                    isActive={currentPage === 'phonicsDashboard'}
+                                    onClick={() => onPageChange('phonicsDashboard')}
+                                />
+                            )}
+                            {isItemVisible('audioRepository') && (
+                                <NavItem
+                                    icon={Mic}
+                                    label="Audio Repository"
+                                    isActive={window.location.pathname === '/admin/audio-repo' || currentPage === 'audioManagement'}
+                                    onClick={() => {
+                                        onPageChange('audioManagement');
+                                        navigate('/admin/audio-repo');
+                                    }}
+                                />
+                            )}
                         </NavSection>
                     )}
 
@@ -357,12 +363,14 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => navigate('/admin/users')}
                                 />
                             )}
-                            <NavItem
-                                icon={Layout}
-                                label="Navigation Management"
-                                isActive={window.location.pathname === '/admin/navigation'}
-                                onClick={() => navigate('/admin/navigation')}
-                            />
+                            {isItemVisible('navigationManagement') && (
+                                <NavItem
+                                    icon={Layout}
+                                    label="Navigation Management"
+                                    isActive={window.location.pathname === '/admin/navigation'}
+                                    onClick={() => navigate('/admin/navigation')}
+                                />
+                            )}
                             {isItemVisible('notionDatabaseConfig') && (
                                 <NavItem
                                     icon={Database}
@@ -379,7 +387,7 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => onPageChange('adminAnalytics')}
                                 />
                             )}
-                            {isItemVisible('userProgress') && (
+                            {isItemVisible('progress') && (
                                 <NavItem
                                     icon={BarChart3}
                                     label="User Stats"
@@ -414,12 +422,14 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => navigate('/admin/homework-record')}
                                 />
                             )}
-                            <NavItem
-                                icon={LayoutGrid}
-                                label="Habit Tracker"
-                                isActive={window.location.pathname === '/admin/homework-habit' || currentPage === 'adminHomeworkHabit' as any}
-                                onClick={() => navigate('/admin/homework-habit')}
-                            />
+                            {isItemVisible('habitTracker') && (
+                                <NavItem
+                                    icon={LayoutGrid}
+                                    label="Habit Tracker"
+                                    isActive={window.location.pathname === '/admin/homework-habit' || currentPage === 'adminHomeworkHabit' as any}
+                                    onClick={() => navigate('/admin/homework-habit')}
+                                />
+                            )}
                             {isItemVisible('broadcast') && (
                                 <NavItem
                                     icon={Layout}
@@ -490,18 +500,22 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     isActive={isMobileEmulator}
                                 />
                             )}
-                            <NavItem
-                                icon={FileText}
-                                label="Codebase Manifest"
-                                isActive={window.location.pathname === '/admin/manifest'}
-                                onClick={() => navigate('/admin/manifest')}
-                            />
-                            <NavItem
-                                icon={FileText}
-                                label="Local Markdown Pipeline"
-                                isActive={window.location.pathname === '/admin/local-markdown-pipeline'}
-                                onClick={() => navigate('/admin/local-markdown-pipeline')}
-                            />
+                            {isItemVisible('codebaseManifest') && (
+                                <NavItem
+                                    icon={FileText}
+                                    label="Codebase Manifest"
+                                    isActive={window.location.pathname === '/admin/manifest'}
+                                    onClick={() => navigate('/admin/manifest')}
+                                />
+                            )}
+                            {isItemVisible('localMarkdownPipeline') && (
+                                <NavItem
+                                    icon={FileText}
+                                    label="Local Markdown Pipeline"
+                                    isActive={window.location.pathname === '/admin/local-markdown-pipeline'}
+                                    onClick={() => navigate('/admin/local-markdown-pipeline')}
+                                />
+                            )}
                         </NavSection>
                     )}
                 </div>

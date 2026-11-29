@@ -6,6 +6,9 @@ import { Session, User } from '@supabase/supabase-js';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** Student account used when an admin toggles "Switch to User" (auth session stays admin). */
+const ADMIN_USER_VIEW_TARGET = '4atest@superleekam.edu.hk';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [sessionUser, setSessionUser] = useState<UserProfile | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -243,20 +246,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isMobileEmulator, setIsMobileEmulator] = useState(false);
   const [testUserId, setTestUserId] = useState<string | null>(null);
   const [testUserPermissions, setTestUserPermissions] = useState<Record<string, boolean>>({});
+  const [testUserDisplayName, setTestUserDisplayName] = useState<string>('4atest');
   const [impersonatedAdminId, setImpersonatedAdminId] = useState<string | null>(null);
 
   // Fetch test user ID for impersonation when admin switches to user view
   useEffect(() => {
     if (sessionUser?.role === 'admin' && isUserView) {
-      // Hardcoded test user ID for now as per app logic
       supabase
         .from('users' as any)
-        .select('id, navigation_permissions')
-        .eq('username', 'benedictcftsang@outlook.com')
+        .select('id, display_name, navigation_permissions')
+        .eq('username', ADMIN_USER_VIEW_TARGET)
         .maybeSingle()
         .then(({ data }: any) => {
           if (data) {
             setTestUserId(data.id);
+            setTestUserDisplayName(data.display_name || '4atest');
             if (data.navigation_permissions) {
               setTestUserPermissions(data.navigation_permissions as Record<string, boolean>);
             } else {
@@ -268,6 +272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Clear test user data when leaving user view
       setTestUserId(null);
       setTestUserPermissions({});
+      setTestUserDisplayName('4atest');
     }
   }, [sessionUser, isUserView]);
 
@@ -366,9 +371,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           ...sessionUser!,
           id: testUserId,
-          email: 'benedictcftsang@outlook.com',
-          username: 'test-user',
-          display_name: 'Test Account',
+          email: ADMIN_USER_VIEW_TARGET,
+          username: '4atest',
+          display_name: testUserDisplayName,
           role: 'user' as const, // Spoof as regular student
           navigation_permissions: testUserPermissions
         };
@@ -378,7 +383,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return sessionUser;
-  }, [sessionUser, isUserView, testUserId, impersonatedAdminProfile]);
+  }, [sessionUser, isUserView, testUserId, testUserDisplayName, testUserPermissions, impersonatedAdminProfile]);
 
   const value = useMemo(() => ({
     user: effectiveUser,
