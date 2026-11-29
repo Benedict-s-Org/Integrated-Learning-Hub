@@ -84,8 +84,7 @@ export async function fetchAdminAssignments(params: {
   });
   if (error) throw error;
 
-  // Legacy `class` until users.classes[] migration is applied.
-  const { data: userData } = await supabase.from('users').select('id, class').eq('role', 'user');
+  const { data: userData } = await supabase.from('users').select('id, classes').eq('role', 'user');
   const nonArchived = new Set(
     (userData || [])
       .filter((u: any) => {
