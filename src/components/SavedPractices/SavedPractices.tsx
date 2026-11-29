@@ -39,7 +39,7 @@ interface SavedPracticesProps {
 }
 
 export const SavedPractices: React.FC<SavedPracticesProps> = ({ onCreateNew, onSelectPractice, onPractice }) => {
-  const { user, isAdmin, session } = useAuth();
+  const { user, isAdmin, isUserView, session } = useAuth();
   const [practices, setPractices] = useState<Practice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,12 +63,15 @@ export const SavedPractices: React.FC<SavedPracticesProps> = ({ onCreateNew, onS
   } | null>(null);
   const [selectedSize, setSelectedSize] = useState<number | 'all'>(20);
 
+  const canFetchAsStudent = !!user?.id && !(isUserView && user.role === 'admin');
+
   useEffect(() => {
+    if (!canFetchAsStudent && isUserView) return;
     fetchPractices();
-    if (user && !isAdmin) {
+    if (user && !isAdmin && canFetchAsStudent) {
       loadDueWords();
     }
-  }, [user, isAdmin]);
+  }, [user?.id, isAdmin, isUserView, canFetchAsStudent]);
 
   const loadDueWords = async () => {
     const words = await getWordsDueForReview();

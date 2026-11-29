@@ -51,7 +51,7 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
     pendingCount = 0,
     onOpenNotifications,
 }) => {
-    const { isMobileEmulator, setIsMobileEmulator, isUserView, toggleViewMode, user, isStaff } = useAuth();
+    const { isMobileEmulator, setIsMobileEmulator, isUserView, toggleViewMode, user, isStaff, realIsAdmin } = useAuth();
     const { isItemVisible } = useNavigationSettings();
     // Lock body scroll when sheet is open
     useEffect(() => {
@@ -219,7 +219,7 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
 
                 {/* Footer Actions */}
                 <div className="shrink-0 px-4 py-3 border-t border-gray-100 space-y-2">
-                    {isAdmin && (
+                    {(realIsAdmin || isUserView) && (
                         <button
                             onClick={() => {
                                 toggleViewMode();
@@ -234,7 +234,7 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
                             {isUserView ? 'Switch to Admin' : 'Switch to User'}
                         </button>
                     )}
-                    {isAdmin && (
+                    {realIsAdmin && !isUserView && (
                         <button
                             onClick={() => {
                                 setIsMobileEmulator(!isMobileEmulator);

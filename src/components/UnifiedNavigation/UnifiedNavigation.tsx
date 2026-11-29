@@ -61,7 +61,7 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
     pendingCount = 0,
     onOpenNotifications,
 }) => {
-    const { user, signOut, toggleViewMode, isUserView, isAdmin, isStaff, isMobileEmulator, setIsMobileEmulator, realIsSuperAdmin } = useAuth();
+    const { user, signOut, toggleViewMode, isUserView, isAdmin, isStaff, isMobileEmulator, setIsMobileEmulator, realIsSuperAdmin, realIsAdmin } = useAuth();
     const { isItemVisible } = useNavigationSettings();
     const navigate = useNavigate();
 
@@ -559,7 +559,7 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                             )}
 
                             {/* View Mode Toggle */}
-                            {(user?.role === 'admin' || isUserView) && (
+                            {(realIsAdmin || isUserView) && (
                                 <button
                                     onClick={toggleViewMode}
                                     className={`w-full flex items-center gap-3 py-2.5 mb-2 rounded-xl transition-all duration-200 ${isNavOpen ? 'px-3' : 'justify-center'

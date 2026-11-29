@@ -142,7 +142,7 @@ function AppContent() {
     addSavedContent,
     updateSavedContent,
   } = useAppContext();
-  const { user, loading, toggleViewMode, isAdmin, isStaff, signOut, isMobileEmulator, setIsMobileEmulator, isUserView } = useAuth();
+  const { user, loading, toggleViewMode, isAdmin, isStaff, signOut, isMobileEmulator, setIsMobileEmulator, isUserView, realIsAdmin } = useAuth();
 
   // Memory Palace Context Handlers
   const {
@@ -173,7 +173,7 @@ function AppContent() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 's') {
-        if (user?.role === 'admin') {
+        if (realIsAdmin) {
           e.preventDefault();
           toggleViewMode();
         }
@@ -181,7 +181,15 @@ function AppContent() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [user, toggleViewMode]);
+  }, [realIsAdmin, toggleViewMode]);
+
+  // After Switch to User resolves, land on student Assignments (not leftover admin page)
+  useEffect(() => {
+    if (!isUserView) return;
+    if (!user?.id || user.role === 'admin') return;
+    setAppState({ page: 'assignments' });
+    window.location.hash = '';
+  }, [isUserView, user?.id, user?.role]);
 
   useEffect(() => {
     const handleToggle = (e: any) => setShowComponentInspector(e.detail);

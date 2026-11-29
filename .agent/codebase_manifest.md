@@ -72,7 +72,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Auth Features**:
   - `user`: Holds current `UserProfile` (role, name, permissions, including `spelling_level`, `memorization_level`, `reading_rearranging_level`, `reading_proofreading_level`, `proofreading_level`).
   - **Impersonation**: `isImpersonating` state. When true, `impersonatedAdminId` holds the original admin's ID, and `user` holds the impersonated student profile.
-  - **View Mode**: `toggleViewMode` flips an admin between 'admin' and 'student' view without logging out. Student view spoofs `ADMIN_USER_VIEW_TARGET` (`4atest@superleekam.edu.hk`); real login as that user does not get Switch to Admin.
+  - **View Mode**: `toggleViewMode` flips an admin between 'admin' and 'student' view without logging out. Student view spoofs `ADMIN_USER_VIEW_TARGET` (`4atest@superleekam.edu.hk`); real login as that user does not get Switch to Admin. Target profile is prefetched on admin login; entering user view navigates to Assignments and student list fetches wait until the spoofed id is ready.
 - **App Data**: `AppContext` globally fetches and caches lists of `savedContents`, `spellingLists`, and `proofreadingPractices`.
 
 ### Routing & App Structure (L40-L47)
