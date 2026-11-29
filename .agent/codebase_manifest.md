@@ -12,6 +12,7 @@ Waves 1–4 done (shell + Login/practice/Class Dashboard/admin modals + Essay Ma
 2. Before work：read the Part 2 row for the domain; open those 2–3 core files first; do not scan the whole repo without need.
 3. Update trigger：after any task that adds/removes a feature, changes user workflow, or changes a URL/port, update the matching Part 1／Part 2／Common Workflow rows as the final step. For `data-ui`, update the Registry only when adding a **new shared / registry-level** code — not for minor per-element tag tweaks.
 4. Do **not** touch `SYSTEM_GUIDE.md` for pure CSS tweaks or internal bug fixes that leave user workflow, ports, and shared `data-ui` codes unchanged.
+5. **Responsive (shared with PersonalOS):** maintain only **two layout tiers** — Compact `<768` (single column, tools drawer, detail Bottom Sheet) and Wide `≥768` (docked tools + multi-column; detail = right slide-over). Do **not** add a separate `768–1099` third page shell. Bottom nav may still use `<1100` pill / `≥1100` dock where applicable (see PersonalOS `SYSTEM_GUIDE` Layout section).
 
 **Debug Overlay (default OFF):** `src/components/debug/DataUiOverlay.tsx` mounted from `App.tsx`. Toggle `Ctrl+Shift+U` or open any URL with `?debug=ui` (sessionStorage persists in-tab).
 
@@ -148,9 +149,11 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 
 ### Unified Assignments (L72-L75)
 - **Path**: `src/components/UnifiedAssignments/UnifiedAssignments.tsx`
-- **Concept**: Interrogates multiple tables (`proofreading_assignments`, `spelling_assignments`, etc.) to build a single "To-Do" list for students.
+- **Hub table (Phase 1, 2026-11-29)**: `public.assignments` is the read source of truth; legacy `*_assignments` tables remain write mirrors with sync triggers. Spec: `docs/spec-unified-assignment-management.md`. Backup schema: `backup_20261129_assignments`.
+- **RPCs**: `create_assignments_unified`, hub-backed `get_student_assignments_unified` / `get_all_assignments_admin_view` / `get_all_assignments_overview`, and hub-aware `mark_assignment_complete` (offline_manual completes without coins; srs/study_plan not completable).
+- **Concept**: Student To-Do reads hub (+ virtual Reading `auto_recommend`). Teacher **Assignment Management** (Phase 2) uses `AssignWizard` + overview/missing/list panels and calls `create_assignments_unified`. Design: warm `#F7F3EB` / brown text / 1px borders; `data-ui` registered in PersonalOS `SYSTEM_GUIDE.md`.
 - **Mechanism**: Sorts by due date. Overdue items are flagged visually. If clicked, directly routes the `AppState` state machine into that specific module (Spelling, Proofreading, Memorization).
-- **Assignment Distribution Filters**: All teacher assign interfaces (`MemorizationAssignment.tsx`, `ProofreadingAssignment.tsx`, `SavedPractices.tsx`, `PracticeAssignment.tsx`, `ReadingAssignmentModal.tsx`, `SetAssignmentModal.tsx`, `StudyPlanModal.tsx`) feature standardized class and search filters (supporting "All Classes", individual classes, and "Unassigned" users) with filtered selection controls.
+- **Assignment Distribution Filters**: All teacher assign interfaces (`MemorizationAssignment.tsx`, `ProofreadingAssignment.tsx`, `SavedPractices.tsx`, `PracticeAssignment.tsx`, `ReadingAssignmentModal.tsx`, `SetAssignmentModal.tsx`, `StudyPlanModal.tsx`) feature standardized class and search filters (supporting "All Classes", individual classes, and "Unassigned" users) with filtered selection controls. Legacy Assign buttons still write legacy tables and sync into the hub.
 
 ### Learning Community → Luanti (Stage 1)
 - **Student entry**: Nav `learningHub` → `src/pages/LearningCommunityPage.tsx` (replaces isometric Memory Palace for students).
@@ -266,7 +269,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **coin_transactions / student_records**: Unifies all point changes. 
 - **`increment_room_coins(user_id, amount, reason, ...)`**: High-availability Postgres RPC that ensures atomicity when adding coins and logging. Overcomes concurrent request race conditions.
 - **`rebuild_user_balances(p_user_id)`**: Completely reconstructs a user's balance by summing all manual records AND practice results (Spelling, Reading, Proofreading). Resolves desynchronization between display coins and progress.
-- **`mark_assignment_complete(assignment_id, type)`**: Unified completion RPC that updates status AND awards appropriate `reward_coins` to the student, creating an auditable `student_record`.
+- **`mark_assignment_complete(assignment_id, type)`**: Accepts hub or legacy ids. Updates hub + legacy completed flags and awards `reward_coins` (via `increment_room_coins`) for practice types; **no coins** for `offline_manual`; returns false for `srs` / `study_plan`.
 - **`revert_student_record(record_id)`**: Backs out a previous transaction exactly. Supports bulk via `revert_student_records_batch`.
 - **`award_dictation_bonus`**: Complex server-side logic assigning scale-based coins depending on dictation accuracy percentages.
 
