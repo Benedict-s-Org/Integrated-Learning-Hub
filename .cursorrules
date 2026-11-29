@@ -1,5 +1,10 @@
 # Custom User Rules
 
+**🚨 Git 一條龍收尾（跟 PersonalOS）🚨**
+
+未明確講 **Commit／交付／收尾／PUSH** 前：只改本機；禁止 commit／push／開 PR／merge。**Proceed** ≠ 收尾授權。  
+一經收尾指示：同一流程一次做完（清預覽、文件、commit 中文摘要、push、`gh pr create --fill`、`gh pr merge --merge --delete-branch`、切回最新 `main`）；影響正式網則一併更新 live；最後只匯報「已全數合併進 main 並清理完畢」。詳見 `C:\AI\PersonalOS\.cursorrules`。
+
 **🚨 STRICT PROHIBITION: DO NOT USE THE BROWSER TOOL 🚨**
 
 1. **Absolutely Forbidden**: Under no circumstances are you allowed to use the `browser_subagent` tool, execute DOM manipulations, or perform any browser automation.
