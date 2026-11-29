@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { X, Loader2, Upload, Trash2, User, Mail, Lock, Image, Wand2, Shield, Hash } from "lucide-react";
+import { X, Loader2, Upload, Trash2, User, Mail, Lock, Image, Wand2, Shield, Hash, Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { BackgroundRemovalEditor } from "@/components/common/BackgroundRemovalEditor";
 import { dataUrlToFile } from "@/utils/imageProcessing";
@@ -68,10 +68,16 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
   const [error, setError] = useState<string | null>(null);
   const [showBgRemoval, setShowBgRemoval] = useState(false);
   const [isLoadingAssignments, setIsLoadingAssignments] = useState(false);
+  const [showAddClass, setShowAddClass] = useState(false);
+  const [newClassName, setNewClassName] = useState("");
+  const [isAddingClass, setIsAddingClass] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const newClassInputRef = useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (isOpen) {
+      setShowAddClass(false);
+      setNewClassName("");
       const fetchData = async () => {
         // Fetch activities
         const { data: activities } = await (supabase as any).from('activities').select('id, name').order('name');
@@ -133,6 +139,63 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
       prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name],
     );
   };
+
+  const handleAddClass = async () => {
+    const name = newClassName.trim();
+    if (!name) return;
+
+    const exists = availableClasses.some(
+      (c) => c.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (exists) {
+      const match = availableClasses.find(
+        (c) => c.name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (match && !selectedClasses.includes(match.name)) {
+        setSelectedClasses((prev) => [...prev, match.name]);
+      }
+      setNewClassName("");
+      setShowAddClass(false);
+      return;
+    }
+
+    if (isArchivedClassName(name)) {
+      setError("Archived class names cannot be created here.");
+      return;
+    }
+
+    setIsAddingClass(true);
+    setError(null);
+    try {
+      const { data, error: insertError } = await (supabase as any)
+        .from("classes")
+        .insert({ name })
+        .select("id, name")
+        .single();
+      if (insertError) throw insertError;
+
+      const created = data as { id: string; name: string };
+      setAvailableClasses((prev) =>
+        [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setSelectedClasses((prev) =>
+        prev.includes(created.name) ? prev : [...prev, created.name],
+      );
+      setNewClassName("");
+      setShowAddClass(false);
+    } catch (err: any) {
+      console.error("Add class error:", err);
+      setError(err.message || "Failed to add class");
+    } finally {
+      setIsAddingClass(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (showAddClass) {
+      newClassInputRef.current?.focus();
+    }
+  }, [showAddClass]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -527,9 +590,22 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
             {/* Classes (students) */}
             {role === 'user' ? (
               <div className="space-y-2 col-span-2">
-                <label className="text-sm font-medium text-[hsl(var(--foreground))]">
-                  Classes
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-sm font-medium text-[hsl(var(--foreground))]">
+                    Classes
+                  </label>
+                  {!showAddClass && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddClass(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
+                      data-ui="BTN-ADD-CLASS"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add class
+                    </button>
+                  )}
+                </div>
                 <p className="text-xs text-[hsl(var(--muted-foreground))]">
                   Select all classes this student belongs to
                 </p>
@@ -552,7 +628,58 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
                       <span>{cls.name}</span>
                     </label>
                   ))}
+                  {availableClasses.length === 0 && !showAddClass && (
+                    <p className="text-xs text-slate-400 italic">No classes yet. Add one to get started.</p>
+                  )}
                 </div>
+                {showAddClass && (
+                  <div className="flex flex-wrap items-center gap-2" data-ui="FORM-ADD-CLASS">
+                    <input
+                      ref={newClassInputRef}
+                      type="text"
+                      value={newClassName}
+                      onChange={(e) => setNewClassName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddClass();
+                        } else if (e.key === "Escape") {
+                          setShowAddClass(false);
+                          setNewClassName("");
+                        }
+                      }}
+                      placeholder="New class name"
+                      disabled={isAddingClass}
+                      className="flex-1 min-w-[10rem] px-3 py-1.5 text-sm rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--ring))]"
+                      data-ui="INPUT-NEW-CLASS-NAME"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleAddClass()}
+                      disabled={isAddingClass || !newClassName.trim()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                      data-ui="BTN-CONFIRM-ADD-CLASS"
+                    >
+                      {isAddingClass ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddClass(false);
+                        setNewClassName("");
+                      }}
+                      disabled={isAddingClass}
+                      className="px-3 py-1.5 text-xs rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
             ) : null}
 
