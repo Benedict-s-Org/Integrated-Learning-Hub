@@ -72,7 +72,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Auth Features**:
   - `user`: Holds current `UserProfile` (role, name, permissions, including `spelling_level`, `memorization_level`, `reading_rearranging_level`, `reading_proofreading_level`, `proofreading_level`).
   - **Impersonation**: `isImpersonating` state. When true, `impersonatedAdminId` holds the original admin's ID, and `user` holds the impersonated student profile.
-  - **View Mode**: `toggleViewMode` flips an admin between 'admin' and 'student' view without logging out.
+  - **View Mode**: `toggleViewMode` flips an admin between 'admin' and 'student' view without logging out. Student view spoofs `ADMIN_USER_VIEW_TARGET` (`4atest@superleekam.edu.hk`); real login as that user does not get Switch to Admin.
 - **App Data**: `AppContext` globally fetches and caches lists of `savedContents`, `spellingLists`, and `proofreadingPractices`.
 
 ### Routing & App Structure (L40-L47)
@@ -81,7 +81,8 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Navigation Logic**: 
   - Hash URL parsing is used for public access content (`#/public/...`).
   - Access control is enforced inside `handlePageChange` and `useEffect` hooks in `App.tsx`.
-- **Navigation Permissions**: `NavigationSettingsContext.tsx` manages per-user permission overrides stored in `users.navigation_permissions`. `NavigationManagementPage.tsx` allows admins to toggle visibility of items for specific students.
+- **Navigation Permissions**: `NavigationSettingsContext.tsx` manages per-user permission overrides stored in `users.navigation_permissions`. `NavigationManagementPage.tsx` allows admins to toggle visibility of items for specific students. Matrix columns come from `DEFAULT_SETTINGS` and must stay in sync with gated `UnifiedNavigation` entries (`isItemVisible`).
+  - **Catalog sync (2026-11-30)**: Added toggle ids `vocabImagePicker`, `phonicsDashboard`, `audioRepository`, `habitTracker`, `navigationManagement`, `codebaseManifest`, `localMarkdownPipeline`. Removed duplicate `userProgress` (Admin “User Stats” uses `progress`). Labels match left-nav wording (e.g. Exam Paper Formatter, My Learning Community).
   - **Simplified Matrix View**: The `NavigationManagementPage` now features a **"Hide Unchecked"** toggle. When enabled, it dynamically hides columns (navigation items) that are completely inactive for the current set of filtered users. Cell-level checkboxes for unchecked items are also hidden until hover to provide a cleaner "labels-only" look for active permissions.
   - **New Category**: Added **"Teacher Administration Tool"** as a dedicated top-level section in `UnifiedNavigation` (visible to Staff/Admin), separating teaching resources from system-level admin tasks.
 - **Admin Navigation Organization**: The "Admin" section in `UnifiedNavigation` is grouped into **User & System**, **Teaching & Records**, optional **Creative Studio** (Avatar Builder only), and **Tools & Utilities**. Studio/UI-builder/map/theme/database/timetable/legacy dashboard entries and broken AdminLayout links (`/design`, `/admin/errors`, `/admin/theme`) were removed in the 2026-11-29 nav cleanup. `AdminLayout` is the sidebar for `/admin/*` pages. It uses the `NavSubHeader` component for visual separation.

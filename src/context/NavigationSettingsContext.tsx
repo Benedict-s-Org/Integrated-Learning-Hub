@@ -13,9 +13,9 @@ const DEFAULT_SETTINGS: NavigationSettings = {
     {id: "spacedRepetition", label: "Spaced Repetition", visible: true},
     {id: "readingComprehension", label: "Reading Practice", visible: false},
     {id: "wordSnake", label: "iPad Interactive Zone", visible: false},
-    {id: "learningHub", label: "Learning Hub", visible: false},
+    {id: "learningHub", label: "My Learning Community", visible: false},
     {id: "notionHub", label: "Notion Hub", visible: false},
-    {id: "phonics", label: "Sound Wall", visible: false},
+    {id: "phonics", label: "Phonics Sound Wall", visible: false},
     {id: "interactiveScanner", label: "QR Up!", visible: false},
     {id: "morningDuties", label: "Morning Duties", visible: true}
   ],
@@ -26,24 +26,30 @@ const DEFAULT_SETTINGS: NavigationSettings = {
   ],
   admin: [
     {id: "adminUsers", label: "Admin Panel", visible: false},
-    {id: "adminAnalytics", label: "Analytics Dashboard (Beta)", visible: false},
+    {id: "navigationManagement", label: "Navigation Management", visible: true},
+    {id: "adminAnalytics", label: "Analytics Dashboard", visible: false},
     {id: "superAdmin", label: "Super Admin Panel", visible: false},
     {id: "homeworkRecord", label: "Homework Management", visible: false},
-    {id: "broadcast", label: "Broadcast Management", visible: false},
-    {id: "progressLog", label: "Progress Log (Coin History)", visible: false},
+    {id: "habitTracker", label: "Habit Tracker", visible: false},
+    {id: "broadcast", label: "Broadcasts", visible: false},
+    {id: "progressLog", label: "Progress Log", visible: false},
     {id: "assignmentManagement", label: "Assignment Management", visible: true},
     {id: "readingManagement", label: "Reading Practice Management", visible: false},
     {id: "markerGenerator", label: "Marker Generator", visible: false},
-    {id: "legacyScanner", label: "Legacy QR Scanner", visible: false},
-    {id: "avatarBuilderStudio", label: "Avatar Builder Studio", visible: false},
-    {id: "groupCompetition", label: "Group Competition (6-Lane)", visible: false},
-    {id: "userProgress", label: "User Progress", visible: false},
+    {id: "legacyScanner", label: "Legacy Scanner", visible: false},
+    {id: "avatarBuilderStudio", label: "Avatar Builder", visible: false},
+    {id: "groupCompetition", label: "Group Competition", visible: false},
     {id: "mobileTest", label: "Mobile Test", visible: false},
-    {id: "notionDatabaseConfig", label: "Notion Database IDs", visible: true}
+    {id: "notionDatabaseConfig", label: "Notion Database IDs", visible: true},
+    {id: "codebaseManifest", label: "Codebase Manifest", visible: false},
+    {id: "localMarkdownPipeline", label: "Local Markdown Pipeline", visible: false}
   ],
   teacher: [
     {id: "essayMarking", label: "Essay Marking", visible: true},
-    {id: "teacherPlaceholder", label: "(Add new tools here)", visible: true}
+    {id: "teacherPlaceholder", label: "Exam Paper Formatter", visible: true},
+    {id: "vocabImagePicker", label: "Vocab Image Picker", visible: false},
+    {id: "phonicsDashboard", label: "Phonics Dashboard", visible: false},
+    {id: "audioRepository", label: "Audio Repository", visible: false}
   ]
 };
 
