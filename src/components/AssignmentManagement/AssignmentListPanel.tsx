@@ -1,9 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import {
   displayTypeLabel,
   type AdminAssignmentRow,
 } from '@/lib/assignments/fetchAssignmentOverview';
+import {
+  buildExerciseTitlePills,
+  EXERCISE_PILL_COLLAPSE_LIMIT,
+} from '@/lib/assignments/exerciseTitlePills';
 import { AM, EXERCISE_TYPE_OPTIONS, typeBadgeClass } from './assignmentUi';
 
 type StudentOption = { id: string; label: string };
@@ -52,7 +56,10 @@ export const AssignmentListPanel: React.FC<Props> = ({
   onSortBy,
   onSortOrder,
 }) => {
-  const filtered = useMemo(() => {
+  const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
+  const [pillsExpanded, setPillsExpanded] = useState(false);
+
+  const scopeRows = useMemo(() => {
     let list =
       filterClass === 'all'
         ? rows
@@ -66,6 +73,28 @@ export const AssignmentListPanel: React.FC<Props> = ({
         return title.includes(q) || name.includes(q);
       });
     }
+    return list;
+  }, [rows, filterClass, searchQuery]);
+
+  // Rows already reflect server-side type/status/student filters; pills follow that scope.
+  const pills = useMemo(() => buildExerciseTitlePills(scopeRows), [scopeRows]);
+
+  useEffect(() => {
+    setPillsExpanded(false);
+    if (selectedTitle && !pills.some((p) => p.title === selectedTitle)) {
+      setSelectedTitle(null);
+    }
+  }, [filterType, filterClass, filterStatus, filterStudent, searchQuery, pills, selectedTitle]);
+
+  const visiblePills = pillsExpanded
+    ? pills
+    : pills.slice(0, EXERCISE_PILL_COLLAPSE_LIMIT);
+  const hiddenCount = Math.max(0, pills.length - EXERCISE_PILL_COLLAPSE_LIMIT);
+
+  const filtered = useMemo(() => {
+    const list = selectedTitle
+      ? scopeRows.filter((r) => (r.title || '').trim() === selectedTitle)
+      : scopeRows;
 
     const sorted = [...list];
     sorted.sort((a, b) => {
@@ -85,11 +114,16 @@ export const AssignmentListPanel: React.FC<Props> = ({
       return sortOrder === 'asc' ? cmp : -cmp;
     });
     return sorted;
-  }, [rows, filterClass, searchQuery, sortBy, sortOrder]);
+  }, [scopeRows, selectedTitle, sortBy, sortOrder]);
+
+  const pillIdle =
+    'inline-flex max-w-full items-center rounded-full border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50';
+  const pillActive =
+    'inline-flex max-w-full items-center rounded-full border border-blue-600 bg-blue-600 px-3.5 py-2 text-sm text-white';
 
   return (
     <section className={`${AM.cardLg} overflow-hidden w-full`} data-ui="PANEL-ASSIGNMENT-LIST">
-      <div className="p-6 border-b border-slate-200">
+      <div className="p-6 border-b border-slate-200 space-y-4">
         <div
           className="flex flex-col md:flex-row md:items-center gap-3"
           data-ui="TOOLBAR-ASSIGNMENT-FILTERS"
@@ -173,6 +207,54 @@ export const AssignmentListPanel: React.FC<Props> = ({
               {sortOrder === 'asc' ? '↑ Asc' : '↓ Desc'}
             </button>
           </div>
+        </div>
+
+        <div
+          className="flex flex-wrap items-center gap-2.5"
+          data-ui="FILTER-EXERCISE-PILLS"
+          role="group"
+          aria-label="Filter by exercise title"
+        >
+          <button
+            type="button"
+            className={!selectedTitle ? pillActive : pillIdle}
+            data-ui="PILL-EXERCISE-TITLE"
+            data-pill="all"
+            aria-pressed={!selectedTitle}
+            onClick={() => setSelectedTitle(null)}
+          >
+            All Exercises
+          </button>
+          {visiblePills.map((pill) => {
+            const active = selectedTitle === pill.title;
+            return (
+              <button
+                key={pill.title}
+                type="button"
+                title={`${pill.title} — ${pill.assignedCount} assigned, ${pill.incompleteCount} incomplete`}
+                className={`${active ? pillActive : pillIdle} truncate`}
+                data-ui="PILL-EXERCISE-TITLE"
+                data-pill={pill.title}
+                aria-pressed={active}
+                onClick={() =>
+                  setSelectedTitle((prev) => (prev === pill.title ? null : pill.title))
+                }
+              >
+                <span className="truncate">{pill.title}</span>
+                <span className="ml-1.5 shrink-0 opacity-90">({pill.assignedCount})</span>
+              </button>
+            );
+          })}
+          {hiddenCount > 0 && (
+            <button
+              type="button"
+              className={pillIdle}
+              data-ui="BTN-EXERCISE-PILLS-SHOW-ALL"
+              onClick={() => setPillsExpanded((v) => !v)}
+            >
+              {pillsExpanded ? 'Show less' : `Show all (+${hiddenCount})`}
+            </button>
+          )}
         </div>
       </div>
 
