@@ -56,10 +56,9 @@ export async function fetchStudentsForAssignment(): Promise<
     class: string | null;
   }[]
 > {
-  // Use legacy `class` until users.classes[] migration is applied.
   const { data, error } = await supabase
     .from('users')
-    .select('id, display_name, username, class, role')
+    .select('id, display_name, username, classes, role')
     .order('display_name');
   if (error) throw error;
   return ((data || []) as any[])
@@ -69,7 +68,7 @@ export async function fetchStudentsForAssignment(): Promise<
       display_name: u.display_name,
       username: u.username,
       classes: getUserClasses(u),
-      class: u.class ?? formatClassesLabel(u),
+      class: formatClassesLabel(u),
     }));
 }
 

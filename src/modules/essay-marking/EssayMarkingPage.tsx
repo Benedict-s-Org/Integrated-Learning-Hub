@@ -510,7 +510,7 @@ export const EssayMarkingPage: React.FC = () => {
           id: u.id,
           displayName: u.display_name || `Student ${String(idx + 1).padStart(2, '0')}`,
           classNumber: u.class_number ?? idx + 1,
-          className: u.class || selectedClassId,
+          className: (Array.isArray(u.classes) && u.classes[0]) || selectedClassId,
         }));
 
         setStudents(roster);
