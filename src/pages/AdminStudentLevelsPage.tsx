@@ -16,11 +16,18 @@ import { useAuth } from '@/context/AuthContext';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import {
+  distinctClassNamesFromUsers,
+  formatClassesLabel,
+  getUserClasses,
+  userBelongsToClass,
+} from '@/lib/users/classMembership';
 
 interface StudentLevelInfo {
   id: string;
   display_name: string;
   username: string;
+  classes?: string[];
   class: string | null;
   class_number: number | null;
   spelling_level: number;
@@ -72,7 +79,8 @@ export const AdminStudentLevelsPage: React.FC = () => {
         id: u.id,
         display_name: u.display_name || 'Unnamed',
         username: u.username,
-        class: u.class,
+        classes: getUserClasses(u),
+        class: formatClassesLabel(u),
         class_number: u.class_number,
         spelling_level: u.spelling_level || 1,
         reading_rearranging_level: u.reading_rearranging_level || 1,
@@ -91,7 +99,11 @@ export const AdminStudentLevelsPage: React.FC = () => {
 
   const filteredStudents = useMemo(() => {
     const filtered = students.filter(s => {
-      const matchesClass = filterClass === 'all' || s.class === filterClass;
+      const matchesClass =
+        filterClass === 'all' ||
+        (filterClass === 'unassigned'
+          ? getUserClasses(s).length === 0
+          : userBelongsToClass(s, filterClass));
       const matchesSearch = (s.display_name?.toLowerCase() || '').includes(searchQuery.toLowerCase()) || 
                            (s.username?.toLowerCase() || '').includes(searchQuery.toLowerCase());
       return matchesClass && matchesSearch;
@@ -104,7 +116,7 @@ export const AdminStudentLevelsPage: React.FC = () => {
   }, [students, filterClass, searchQuery]);
 
   const classes = useMemo(() => {
-    const classSet = new Set(students.map(s => s.class).filter(c => Boolean(c)));
+    const classSet = new Set(distinctClassNamesFromUsers(students));
     return Array.from(classSet).sort() as string[];
   }, [students]);
 

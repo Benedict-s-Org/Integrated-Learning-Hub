@@ -13,14 +13,17 @@ import {
     Crown,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import {
+    formatClassesLabel,
+    getUserClasses,
+} from '@/lib/users/classMembership';
 
 export interface ManagedUser {
     id: string;
     username: string; // This stores the email
     display_name: string | null;
     role: 'admin' | 'class_staff' | 'user';
-    class: string | null;
+    classes?: string[] | null;
     managed_by_id: string | null;
     can_access_proofreading: boolean;
     can_access_spelling: boolean;
@@ -74,7 +77,7 @@ export function SuperAdminPanel() {
         setLoading(true);
         const { data, error } = await (supabase
             .from('users')
-            .select('id,username,display_name,role,class,managed_by_id,can_access_proofreading,can_access_spelling,qr_token,created_at') as any);
+            .select('id,username,display_name,role,classes,managed_by_id,can_access_proofreading,can_access_spelling,qr_token,created_at') as any);
 
         if (error) {
             console.error('Error fetching users:', error);
@@ -105,7 +108,8 @@ export function SuperAdminPanel() {
             result = result.filter(u =>
                 (u.display_name || '').toLowerCase().includes(q) ||
                 (u.username || '').toLowerCase().includes(q) ||
-                (u.class || '').toLowerCase().includes(q)
+                formatClassesLabel(u, '').toLowerCase().includes(q) ||
+                getUserClasses(u).some((c) => c.toLowerCase().includes(q))
             );
         }
         return result;
@@ -417,7 +421,22 @@ export function SuperAdminPanel() {
                                         <div className="font-medium text-gray-900">{u.display_name || u.username}</div>
                                         <div className="text-xs text-gray-400">{u.username}</div>
                                     </td>
-                                    <td className="px-4 py-3 text-gray-600">{u.class || '—'}</td>
+                                    <td className="px-4 py-3 text-gray-600">
+                                        <div className="flex flex-wrap gap-1">
+                                            {getUserClasses(u).length > 0 ? (
+                                                getUserClasses(u).map((c) => (
+                                                    <span
+                                                        key={c}
+                                                        className="inline-flex px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-xs font-medium"
+                                                    >
+                                                        {c}
+                                                    </span>
+                                                ))
+                                            ) : (
+                                                <span className="text-gray-400">—</span>
+                                            )}
+                                        </div>
+                                    </td>
                                     <td className="px-4 py-3">
                                         <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-medium">
                                             <UserCog size={12} />

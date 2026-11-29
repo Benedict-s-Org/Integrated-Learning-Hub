@@ -5,6 +5,7 @@ import { BackgroundRemovalEditor } from "@/components/common/BackgroundRemovalEd
 import { dataUrlToFile } from "@/utils/imageProcessing";
 import { useAuth } from "@/context/AuthContext";
 import { isArchivedClassName } from "@/utils/archiveClassExporter";
+import { getUserClasses, normalizeClasses } from "@/lib/users/classMembership";
 
 interface UserWithProfile {
   id: string;
@@ -16,6 +17,7 @@ interface UserWithProfile {
   is_admin: boolean;
   class_number: number | null;
   class_name?: string | null;
+  classes?: string[] | null;
   spelling_level?: number;
   reading_rearranging_level?: number;
   reading_proofreading_level?: number;
@@ -48,7 +50,9 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
   const [role, setRole] = useState<'admin' | 'class_staff' | 'user'>(
     (user as any).role || (user.is_admin ? 'admin' : 'user')
   );
-  const [className, setClassName] = useState(user.class_name || "");
+  const [selectedClasses, setSelectedClasses] = useState<string[]>(
+    getUserClasses({ classes: user.classes, class: user.class_name, class_name: user.class_name }),
+  );
   const [classNumber, setClassNumber] = useState<string>(user.class_number?.toString() || "");
   const [ecas, setEcas] = useState<string[]>(user.ecas || []);
   const [availableActivities, setAvailableActivities] = useState<{ id: string, name: string }[]>([]);
@@ -121,6 +125,12 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
       prev.includes(className)
         ? prev.filter(name => name !== className)
         : [...prev, className]
+    );
+  };
+
+  const toggleStudentClass = (name: string) => {
+    setSelectedClasses((prev) =>
+      prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name],
     );
   };
 
@@ -300,7 +310,8 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
       // Add Class and Class Number to update data
       // Note: We need to pass these to the edge function
       (updateData as any).display_name = displayName || null;
-      (updateData as any).class = className || null;
+      const normalizedClasses = normalizeClasses(selectedClasses);
+      (updateData as any).classes = normalizedClasses;
       const parsedClassNumber = classNumber !== "" ? parseInt(classNumber) : null;
       (updateData as any).classNumber = parsedClassNumber;
       (updateData as any).ecas = ecas;
@@ -341,7 +352,7 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
       // Direct DB update as safety net to ensure class_number persists
       const directUpdate: any = {};
       if (displayName !== undefined) directUpdate.display_name = displayName || null;
-      if (className !== undefined) directUpdate.class = className || null;
+      directUpdate.classes = normalizeClasses(selectedClasses);
       if (parsedClassNumber !== undefined) directUpdate.class_number = parsedClassNumber;
       if (ecas !== undefined) directUpdate.ecas = ecas;
 
@@ -513,19 +524,37 @@ export function UserEditModal({ user, isOpen, onClose, onSuccess, adminUserId }:
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            {/* Class Name */}
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-[hsl(var(--foreground))]">
-                班級 (Class)
-              </label>
-              <input
-                type="text"
-                value={className}
-                onChange={(e) => setClassName(e.target.value)}
-                placeholder="e.g. 1A"
-                className="w-full px-3 py-2 rounded-lg border border-[hsl(var(--input))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--ring))]"
-              />
-            </div>
+            {/* Classes (students) */}
+            {role === 'user' ? (
+              <div className="space-y-2 col-span-2">
+                <label className="text-sm font-medium text-[hsl(var(--foreground))]">
+                  Classes
+                </label>
+                <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                  Select all classes this student belongs to
+                </p>
+                <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto p-2 border border-[hsl(var(--border))] rounded-lg bg-[hsl(var(--muted)/0.2)]">
+                  {availableClasses.map((cls) => (
+                    <label
+                      key={cls.id}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs cursor-pointer select-none transition-all ${
+                        selectedClasses.includes(cls.name)
+                          ? 'bg-blue-50 border-blue-600 text-blue-700 font-bold'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedClasses.includes(cls.name)}
+                        onChange={() => toggleStudentClass(cls.name)}
+                        className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span>{cls.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             {/* Class Number */}
             <div className="space-y-2">

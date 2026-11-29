@@ -4,6 +4,7 @@ import { homeworkDb } from '@/lib/homework/client';
 import { parseSubjectAssignments } from '@/lib/homework/assignments';
 import { buildHomeworkAnalytics, type HomeworkAnalyticsRow } from '@/lib/homework/homeworkBadges';
 import { getHKTodayString } from '@/utils/dateUtils';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 type StudentRef = {
   user_id: string;
@@ -94,7 +95,7 @@ export function HomeworkAnalyticsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const studentsRef = useRef(students);
   studentsRef.current = students;
-  const studentKey = students.map((student) => `${student.user_id}|${student.class}|${student.display_name}`).join('\n');
+  const studentKey = students.map((student) => `${student.user_id}|${formatClassesLabel(student)}|${student.display_name}`).join('\n');
 
   useEffect(() => {
     let cancelled = false;
@@ -162,7 +163,7 @@ export function HomeworkAnalyticsPanel({
           students: students.map((student) => ({
             id: student.user_id,
             name: student.display_name || 'Unknown',
-            className: student.class || '',
+            className: formatClassesLabel(student),
           })),
           assignments,
           checks,

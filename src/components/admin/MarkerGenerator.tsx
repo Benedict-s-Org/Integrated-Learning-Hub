@@ -3,6 +3,7 @@ import { supabase } from '../../integrations/supabase/client';
 import { ArucoMarker } from './ArucoMarker';
 import { Printer, ArrowLeft } from 'lucide-react';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, formatClassesLabel } from '@/lib/users/classMembership';
 
 interface Student {
     id: string;
@@ -23,12 +24,9 @@ export function MarkerGenerator({ onBack }: { onBack: () => void }) {
     }, []);
 
     const fetchClasses = async () => {
-        const { data } = await supabase.from('users').select('class').not('class', 'is', null);
+        const { data } = await supabase.from('users').select('classes');
         if (data) {
-            const uniqueClasses = Array.from(new Set(data.map((d: any) => d.class)))
-                .filter((c: any): c is string => !!c && !isArchivedClassName(c))
-                .sort();
-            setClasses(uniqueClasses as string[]);
+            setClasses(distinctClassNamesFromUsers(data).filter((c) => !isArchivedClassName(c)));
         }
     };
 
@@ -37,15 +35,15 @@ export function MarkerGenerator({ onBack }: { onBack: () => void }) {
         try {
             const { data: users } = await supabase
                 .from('users')
-                .select('id, username, class, display_name, class_number')
-                .eq('class', className);
+                .select('id, username, classes, display_name, class_number')
+                .contains('classes', [className]);
 
             if (users) {
                 const merged = users.map((u: any) => ({
                     id: u.id,
                     username: u.username,
                     display_name: u.display_name,
-                    class: u.class,
+                    class: formatClassesLabel(u),
                     class_number: u.class_number
                 })).sort((a, b) => {
                     if (a.class_number !== null && b.class_number !== null) {

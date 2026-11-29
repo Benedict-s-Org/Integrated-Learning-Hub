@@ -119,7 +119,9 @@ export interface UserProfile {
   created_at: string;
   updated_at: string;
   accent_preference?: string;
+  /** @deprecated Prefer `classes` (equal multi-class). Kept for pre-migration reads. */
   class?: string;
+  classes?: string[];
   class_number?: number;
   group_no?: number | null;
   is_group_leader?: boolean;

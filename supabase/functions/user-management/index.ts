@@ -9,6 +9,29 @@ const corsHeaders = {
 
 const VERSION = "1.0.0 (Split)";
 
+function normalizeClasses(input: unknown): string[] {
+  const raw = Array.isArray(input) ? input : (typeof input === "string" ? [input] : []);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const name = String(item || "").trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+function classesFromBody(body: any): string[] | undefined {
+  if (body == null) return undefined;
+  if (Array.isArray(body.classes)) return normalizeClasses(body.classes);
+  if (body.class !== undefined || body.className !== undefined) {
+    return normalizeClasses(body.class ?? body.className);
+  }
+  return undefined;
+}
+
+
 interface CreateUserRequest {
   email: string;
   password: string;
@@ -16,6 +39,7 @@ interface CreateUserRequest {
   adminUserId: string;
   display_name?: string;
   class?: string;
+  classes?: string[];
   gender?: string;
 }
 
@@ -26,6 +50,7 @@ interface BulkCreateUsersRequest {
     role: 'admin' | 'class_staff' | 'user';
     display_name?: string;
     class?: string;
+    classes?: string[];
   }>;
   adminUserId: string;
 }
@@ -47,6 +72,7 @@ interface UpdateUserRequest {
   role?: 'admin' | 'class_staff' | 'user';
   class?: string | null;
   className?: string | null;
+  classes?: string[] | null;
   classNumber?: number | null;
   spellingLevel?: number;
   readingRearrangingLevel?: number;
@@ -66,6 +92,7 @@ interface BulkUpdateClassNumbersRequest {
     userId: string;
     classNumber: number;
     class?: string;
+    classes?: string[];
   }>;
 }
 
@@ -75,6 +102,7 @@ interface BulkUpdateUsersRequest {
     id: string;
     display_name?: string;
     class?: string;
+    classes?: string[];
     classNumber?: string | number;
     ecas?: string[];
     role?: 'admin' | 'class_staff' | 'user';
@@ -194,14 +222,14 @@ Deno.serve(async (req: Request) => {
             email: user.email,
             password: user.password,
             email_confirm: true,
-            user_metadata: { role: user.role || 'user', display_name: user.display_name, class: user.class, managed_by_id: adminUserId }
+            user_metadata: { role: user.role || 'user', display_name: user.display_name, classes: normalizeClasses(user.classes ?? user.class), managed_by_id: adminUserId }
           });
           if (authError) {
             errors.push({ line: i + 1, email: user.email, error: authError.message });
             continue;
           }
           if (authUser.user) {
-            await supabase.from('users').update({ display_name: user.display_name, class: user.class, managed_by_id: adminUserId }).eq('id', authUser.user.id);
+            await supabase.from('users').update({ display_name: user.display_name, classes: normalizeClasses(user.classes ?? user.class), managed_by_id: adminUserId }).eq('id', authUser.user.id);
             results.push({ line: i + 1, email: user.email, success: true });
           }
         } catch (err: any) { errors.push({ line: i + 1, email: user.email, error: err.message }); }
@@ -214,10 +242,11 @@ Deno.serve(async (req: Request) => {
       const callerRole = await getAuthenticatedRole(adminUserId);
       if (!callerRole || (callerRole !== 'admin' && callerRole !== 'class_staff')) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 403, headers: corsHeaders });
 
-      let query = supabase.from("users").select("id, username, role, created_at, display_name, class, managed_by_id, class_number, spelling_level, reading_rearranging_level, reading_proofreading_level, proofreading_level, memorization_level, ecas");
+      let query = supabase.from("users").select("id, username, role, created_at, display_name, classes, managed_by_id, class_number, spelling_level, reading_rearranging_level, reading_proofreading_level, proofreading_level, memorization_level, ecas");
       if (callerRole === 'class_staff') {
         const { data: assignments } = await supabase.from("class_staff_assignments").select("class_id").eq("staff_user_id", adminUserId).eq("is_active", true);
-        query = query.in("class", assignments?.map((a: any) => a.class_id) || []);
+        const managed = (assignments || []).map((a: any) => a.class_id).filter(Boolean);
+        query = query.overlaps("classes", managed.length ? managed : ["__none__"]);
       }
       const { data: users, error: usersError } = await query.order("created_at", { ascending: false });
       if (usersError) return new Response(JSON.stringify({ error: "Failed to fetch users" }), { status: 500, headers: corsHeaders });
@@ -272,7 +301,7 @@ Deno.serve(async (req: Request) => {
           const metadata = authUser.user_metadata || {};
           const role = metadata.role || authUser.app_metadata?.role || 'user';
           
-          const { data: existingUser } = await supabase.from("users").select("username, display_name, class, role").eq("id", authUser.id).maybeSingle();
+          const { data: existingUser } = await supabase.from("users").select("username, display_name, classes, role").eq("id", authUser.id).maybeSingle();
 
           const updateData: any = {
             id: authUser.id,
@@ -287,8 +316,10 @@ Deno.serve(async (req: Request) => {
           if (!existingUser?.role) {
             updateData.role = role;
           }
-          if (!existingUser?.class && metadata.class) {
-            updateData.class = metadata.class;
+          const existingClasses = normalizeClasses(existingUser?.classes);
+          const metaClasses = normalizeClasses(metadata.classes ?? metadata.class);
+          if (existingClasses.length === 0 && metaClasses.length > 0) {
+            updateData.classes = metaClasses;
           }
           if (metadata.class_number || metadata.classNumber) {
              // Only update if not present
@@ -354,7 +385,7 @@ Deno.serve(async (req: Request) => {
         username: userEmail,
         role: role,
         display_name: metadata.display_name || userEmail?.split('@')[0],
-        class: metadata.class || null,
+        classes: normalizeClasses(metadata.classes ?? metadata.class),
         managed_by_id: metadata.managed_by_id || null,
         navigation_permissions: mergedPermissions,
         updated_at: new Date().toISOString()
@@ -391,14 +422,14 @@ Deno.serve(async (req: Request) => {
 
     if (action === "update-user") {
       const body: UpdateUserRequest = await req.json();
-      const { adminUserId, userId, username, email, display_name, role, class: classInput, className: classNameInput, classNumber, spellingLevel, readingRearrangingLevel, readingProofreadingLevel, proofreadingLevel, memorizationLevel, ecas, managed_classes, password, navigation_permissions } = body;
+      const { adminUserId, userId, username, email, display_name, role, class: classInput, className: classNameInput, classes: classesInput, classNumber, spellingLevel, readingRearrangingLevel, readingProofreadingLevel, proofreadingLevel, memorizationLevel, ecas, managed_classes, password, navigation_permissions } = body;
       
       console.log(`[user-management] Updating user ${userId} by admin ${adminUserId}`);
       
       const callerRole = await getAuthenticatedRole(adminUserId);
       if (!callerRole || (callerRole !== 'admin' && callerRole !== 'class_staff')) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 403, headers: corsHeaders });
 
-      const finalClass = classInput || classNameInput;
+      const finalClasses = classesFromBody({ classes: classesInput, class: classInput, className: classNameInput });
       const updatePayload: any = {};
       
       // Update username in public.users if either username or email is provided
@@ -407,7 +438,7 @@ Deno.serve(async (req: Request) => {
       
       if (display_name !== undefined) updatePayload.display_name = display_name;
       if (role !== undefined) updatePayload.role = role;
-      if (finalClass !== undefined) updatePayload.class = finalClass || null;
+      if (finalClasses !== undefined) updatePayload.classes = finalClasses;
       if (spellingLevel !== undefined) updatePayload.spelling_level = spellingLevel || null;
       if (readingRearrangingLevel !== undefined) updatePayload.reading_rearranging_level = readingRearrangingLevel || null;
       if (readingProofreadingLevel !== undefined) updatePayload.reading_proofreading_level = readingProofreadingLevel || null;
@@ -547,7 +578,7 @@ Deno.serve(async (req: Request) => {
         try {
           const payload: any = {};
           if (update.display_name !== undefined) payload.display_name = update.display_name;
-          if (update.class !== undefined) payload.class = update.class;
+          if (update.classes !== undefined || update.class !== undefined) payload.classes = normalizeClasses(update.classes ?? update.class);
           if (update.classNumber !== undefined) payload.class_number = update.classNumber;
           if (update.ecas !== undefined) payload.ecas = update.ecas;
           if (update.role !== undefined) payload.role = update.role;
@@ -603,8 +634,8 @@ Deno.serve(async (req: Request) => {
           const cNum = (update as any).classNumber !== undefined ? (update as any).classNumber : (update as any).class_number;
 
           const updatePayload: any = { class_number: cNum };
-          if (update.class !== undefined) {
-            updatePayload.class = update.class || null;
+          if (update.classes !== undefined || update.class !== undefined) {
+            updatePayload.classes = normalizeClasses(update.classes ?? update.class);
           }
 
           const { error: dbError } = await supabase
@@ -618,7 +649,7 @@ Deno.serve(async (req: Request) => {
             const { error: authError } = await supabase.auth.admin.updateUserById(uId, {
               user_metadata: {
                 class_number: cNum,
-                ...(update.class ? { class: update.class } : {})
+                ...(update.classes || update.class ? { classes: normalizeClasses(update.classes ?? update.class) } : {})
               }
             });
             if (authError) {

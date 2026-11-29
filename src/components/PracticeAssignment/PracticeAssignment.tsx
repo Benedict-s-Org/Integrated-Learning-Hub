@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import SpellingPreview from '../SpellingPreview/SpellingPreview';
 import SpellingPractice from '../SpellingPractice/SpellingPractice';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 import type { SpellingWordAudio } from '../../utils/spellingWordAudio';
 
 interface User {
@@ -78,7 +79,12 @@ export const PracticeAssignment: React.FC<PracticeAssignmentProps> = ({ practice
 
       const data = await response.json();
 
-      const nonAdminUsers = (data.users || []).filter((u: User) => u.role !== 'admin' && !isArchivedClassName(u.class));
+      const nonAdminUsers = (data.users || []).filter((u: User) => {
+        if (u.role === 'admin') return false;
+        const classes = getUserClasses(u);
+        if (classes.length === 0) return true;
+        return classes.some((c) => !isArchivedClassName(c));
+      });
       setUsers(nonAdminUsers);
 
       const { data: assignmentsData, error: assignmentsError } = await supabase
@@ -111,21 +117,21 @@ export const PracticeAssignment: React.FC<PracticeAssignmentProps> = ({ practice
   };
 
   const availableClasses = Array.from(
-    new Set(users.map((u) => u.class).filter((c): c is string => Boolean(c) && c !== 'Unassigned' && !isArchivedClassName(c)))
+    new Set(users.flatMap((u) => getUserClasses(u)).filter((c) => c !== 'Unassigned' && !isArchivedClassName(c)))
   ).sort();
 
   const filteredUsers = users.filter((u) => {
     if (classFilter === 'unassigned') {
-      if (u.class && u.class !== 'Unassigned') return false;
+      if (getUserClasses(u).length > 0) return false;
     } else if (classFilter !== 'all') {
-      if (u.class !== classFilter) return false;
+      if (!userBelongsToClass(u, classFilter)) return false;
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const match =
         (u.display_name || '').toLowerCase().includes(q) ||
         (u.username || '').toLowerCase().includes(q) ||
-        (u.class || '').toLowerCase().includes(q);
+        formatClassesLabel(u).toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -380,7 +386,7 @@ export const PracticeAssignment: React.FC<PracticeAssignmentProps> = ({ practice
                             <div className="flex items-center gap-2 text-xs text-gray-500">
                               <span className="truncate">@{user.username}</span>
                               <span className="w-1 h-1 rounded-full bg-gray-300" />
-                              <span className="text-blue-600 font-medium">{user.class || 'Unassigned'}</span>
+                              <span className="text-blue-600 font-medium">{formatClassesLabel(user)}</span>
                             </div>
                           </div>
                           {isAssigned && (

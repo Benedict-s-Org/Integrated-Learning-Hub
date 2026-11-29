@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSpellingSrs } from '../../context/SpellingSrsContext';
 import SpellingTopNav from '../SpellingTopNav/SpellingTopNav';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 import type { SpellingWordAudio } from '../../utils/spellingWordAudio';
 
 interface Practice {
@@ -646,7 +647,7 @@ export const SavedPractices: React.FC<SavedPracticesProps> = ({ onCreateNew, onS
                                 <div className="flex items-center gap-2 text-xs text-gray-500">
                                   <span className="truncate">@{user.username}</span>
                                   <span className="w-1 h-1 rounded-full bg-gray-300" />
-                                  <span className="text-blue-600 font-medium">{user.class || 'Unassigned'}</span>
+                                  <span className="text-blue-600 font-medium">{formatClassesLabel(user)}</span>
                                 </div>
                               </div>
                             </div>

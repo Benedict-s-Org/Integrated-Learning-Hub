@@ -17,11 +17,13 @@ import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { resolveEnglishClassFilter } from '@/lib/homework/englishClassFilter';
 import { fetchManagedClassIds, filterClassNameList } from '@/lib/staff/managedClasses';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, getUserClasses } from '@/lib/users/classMembership';
 
 type Student = {
   id: string;
   display_name: string | null;
-  class: string | null;
+  classes?: string[] | null;
+  class?: string | null;
   class_number: number | null;
 };
 
@@ -37,10 +39,8 @@ type CheckRow = {
   is_complete: boolean;
 };
 
-function listedClassNames(rows: { class?: string | null }[] | null | undefined): string[] {
-  return [...new Set((rows || []).map((row) => row.class).filter((name): name is string => !!name))]
-    .filter((name) => !isArchivedClassName(name))
-    .sort((a, b) => a.localeCompare(b));
+function listedClassNames(rows: { classes?: string[] | null; class?: string | null }[] | null | undefined): string[] {
+  return distinctClassNamesFromUsers(rows).filter((name) => !isArchivedClassName(name));
 }
 
 function formatLedgerDate(dateStr: string): string {
@@ -80,12 +80,11 @@ export function EnglishHomeworkBoard() {
       try {
         const { data: classRows, error: classError } = await homeworkDb
           .from('users')
-          .select('class')
-          .not('class', 'is', null);
+          .select('classes');
         if (classError) throw classError;
         let classNames = listedClassNames((classRows || []) as { class?: string | null }[]);
         if (!isAdmin && user?.id) {
-          const managed = await fetchManagedClassIds(user.id, session?.access_token, user.class);
+          const managed = await fetchManagedClassIds(user.id, session?.access_token, user.classes ?? user.class);
           classNames = filterClassNameList(classNames, managed, false);
         }
         const resolved = resolveEnglishClassFilter(classFilter, classNames);
@@ -120,9 +119,9 @@ export function EnglishHomeworkBoard() {
 
         let studentQuery = homeworkDb
           .from('users')
-          .select('id, display_name, class, class_number')
+          .select('id, display_name, classes, class_number')
           .eq('role', 'user');
-        if (effectiveFilter !== 'all') studentQuery = studentQuery.eq('class', effectiveFilter);
+        if (effectiveFilter !== 'all') studentQuery = studentQuery.contains('classes', [effectiveFilter]);
         const { data: studentRows, error: studentError } = await studentQuery;
         if (studentError) throw studentError;
 
@@ -171,7 +170,7 @@ export function EnglishHomeworkBoard() {
   const studentsByClass = useMemo(() => {
     const map = new Map<string, Student[]>();
     for (const student of students) {
-      const className = student.class || '';
+      const className = getUserClasses(student)[0] || '';
       const list = map.get(className) ?? [];
       list.push(student);
       map.set(className, list);

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, getUserClasses } from '@/lib/users/classMembership';
 import {
   WorkflowStep,
   AssignmentConfig,
@@ -442,25 +443,16 @@ export const EssayMarkingPage: React.FC = () => {
       try {
         const { data, error } = await supabase
           .from('users')
-          .select('class')
-          .not('class', 'is', null);
+          .select('classes');
 
         if (error) {
           console.error('Error fetching classes for essay marking:', error);
           return;
         }
 
-        const rows = (data || []) as unknown as Array<{ class: string | null }>;
-        const uniqueClasses = Array.from(
-          new Set(
-            rows
-              .map((u) => u.class)
-              .filter(
-                (c: string | null): c is string =>
-                  !!c && c !== 'Unassigned' && !isArchivedClassName(c)
-              )
-          )
-        ).sort();
+        const uniqueClasses = distinctClassNamesFromUsers(data as any).filter(
+          (c) => c !== 'Unassigned' && !isArchivedClassName(c),
+        );
 
         setClasses(uniqueClasses);
       } catch (err) {
@@ -497,8 +489,8 @@ export const EssayMarkingPage: React.FC = () => {
       try {
         const { data, error } = await supabase
           .from('users')
-          .select('id, display_name, class, class_number')
-          .eq('class', selectedClassId)
+          .select('id, display_name, classes, class_number')
+          .contains('classes', [selectedClassId])
           .eq('role', 'user')
           .order('class_number', { ascending: true });
 

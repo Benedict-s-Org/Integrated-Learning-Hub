@@ -22,6 +22,7 @@ import {
   exportClassArchiveToJSON,
   ClassArchivePayload
 } from '@/utils/archiveClassExporter';
+import { getUserClasses, normalizeClasses } from '@/lib/users/classMembership';
 
 interface ArchiveClassModalProps {
   isOpen: boolean;
@@ -277,7 +278,7 @@ export function ArchiveClassModal({
       const { data: users, error: userError } = await (supabase
         .from('users')
         .select('id')
-        .eq('class', className) as any);
+        .contains('classes', [className]) as any);
 
       if (userError) throw userError;
 
@@ -363,9 +364,19 @@ export function ArchiveClassModal({
 
       // Ensure in database that students of the archived class have their class and class_number cleared
       try {
-        await (supabase as any).from('users')
-          .update({ class: null, class_number: null })
-          .or(`class.eq.${className},class.eq.${targetArchivedName}`);
+        const { data: affected } = await (supabase as any)
+          .from('users')
+          .select('id, classes')
+          .contains('classes', [className]);
+        for (const row of affected || []) {
+          const next = normalizeClasses(
+            getUserClasses(row).filter((c) => c !== className && c !== targetArchivedName),
+          );
+          await (supabase as any).from('users').update({
+            classes: next,
+            class_number: next.length === 0 ? null : row.class_number,
+          }).eq('id', row.id);
+        }
       } catch (clearErr) {
         console.warn('Post-archive student unassign sync note:', clearErr);
       }

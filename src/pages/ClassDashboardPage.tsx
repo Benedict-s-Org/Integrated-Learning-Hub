@@ -20,6 +20,12 @@ import { TimetableBoard } from '@/components/admin/TimetableBoard';
 import { StudentNameSidebar } from '@/components/admin/StudentNameSidebar';
 import { AvatarImageItem } from '@/components/avatar/avatarParts';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import {
+  allUserClassesArchived,
+  formatClassesLabel,
+  getActiveUserClasses,
+  getUserClasses,
+} from '@/lib/users/classMembership';
 export { isArchivedClassName };
 
 import { AvatarCustomizationModal } from '@/components/avatar/AvatarCustomizationModal';
@@ -72,7 +78,9 @@ export interface UserWithCoins {
     virtual_coins?: number;
     daily_real_earned?: number;
     daily_reward_count?: number; // Add this
+    /** Legacy display label (comma-separated). Prefer `classes`. */
     class?: string | null;
+    classes?: string[];
     class_number: number | null;
     email: string;
     created_at: string;
@@ -482,13 +490,13 @@ export function ClassDashboardPage() {
                 const ids = await fetchManagedClassIds(
                     currentUser.id,
                     session.access_token,
-                    currentUser.class,
+                    getUserClasses(currentUser),
                 );
                 if (!cancelled) setManagedClassIds(ids);
             } catch (err) {
                 console.error('Failed to load managed classes:', err);
                 if (!cancelled) {
-                    setManagedClassIds(resolveManagedClassIds([], currentUser.class));
+                    setManagedClassIds(resolveManagedClassIds([], getUserClasses(currentUser)));
                 }
             } finally {
                 if (!cancelled) setManagedClassesReady(true);
@@ -498,7 +506,7 @@ export function ClassDashboardPage() {
         return () => {
             cancelled = true;
         };
-    }, [isAdmin, isGuest, isStaff, currentUser?.id, currentUser?.class, session?.access_token]);
+    }, [isAdmin, isGuest, isStaff, currentUser?.id, currentUser?.classes, currentUser?.class, session?.access_token]);
 
     // PiP State
     const { isSupported: isPipSupported, pipWindow, requestPip, closePip } = useDocumentPiP();
@@ -646,7 +654,8 @@ export function ClassDashboardPage() {
                         toilet_coins: u.toilet_coins ?? 100,
                         daily_real_earned: isToday ? (dc.real_earned_amount || dc.real_earned || 0) : 0,
                         daily_reward_count: isToday ? (dc.real_earned_count ?? dc.count ?? 0) : 0,
-                        class: u.class || guest.targetClass,
+                        classes: getUserClasses(u).length ? getUserClasses(u) : (guest.targetClass ? [guest.targetClass] : []),
+                        class: formatClassesLabel(u, guest.targetClass || 'Unassigned'),
                         class_number: u.class_number || null,
                         email: u.username || '',
                         created_at: u.created_at || new Date().toISOString(),
@@ -756,7 +765,11 @@ export function ClassDashboardPage() {
 
             // 2. Map and Group (Optimization: All data aggregated in Edge Function)
             // Filter out archived students so they never clutter the active dashboard
-            const activeUsersData = usersData.filter((u: any) => !isArchivedClassName(u.class, currentArchivedList));
+            const activeUsersData = usersData.filter((u: any) => {
+                const list = getUserClasses(u);
+                if (list.length === 0) return true;
+                return !allUserClassesArchived(u, isArchivedClassName, currentArchivedList);
+            });
 
             const today = getHKTodayString();
             const counts: Record<string, number> = {};
@@ -776,7 +789,11 @@ export function ClassDashboardPage() {
                     toilet_coins: u.toilet_coins ?? 100,
                     daily_real_earned: isToday ? (dc.real_earned_amount || dc.real_earned || 0) : 0,
                     daily_reward_count: isToday ? (dc.real_earned_count ?? dc.count ?? 0) : 0,
-                    class: u.class || 'Unassigned',
+                    classes: getActiveUserClasses(u, isArchivedClassName, currentArchivedList),
+                    class: formatClassesLabel(
+                        { classes: getActiveUserClasses(u, isArchivedClassName, currentArchivedList) },
+                        'Unassigned',
+                    ),
                     class_number: u.class_number || null,
                     email: u.username || '',
                     created_at: u.created_at || new Date().toISOString(),
@@ -798,7 +815,7 @@ export function ClassDashboardPage() {
             // Auto-populate classes table from distinct user class names, checking all existing/archived classes
             const { data: allDbClasses } = await (supabase as any).from('classes').select('name, is_archived');
             const allKnownNames = new Set((allDbClasses || []).map((c: any) => c.name.trim().toLowerCase()));
-            const userClassNames = [...new Set(finalUsers.map(u => u.class).filter((c): c is string => !!c && c !== 'Unassigned'))];
+            const userClassNames = [...new Set(finalUsers.flatMap((u) => u.classes || []))];
             const missingClasses = userClassNames.filter(name => !allKnownNames.has(name.trim().toLowerCase()) && !isArchivedClassName(name, currentArchivedList));
 
             if (missingClasses.length > 0) {
@@ -831,9 +848,15 @@ export function ClassDashboardPage() {
             [...classNames, ...activityNames, 'Unassigned'].forEach(name => { grouped[name] = []; });
 
             finalUsers.forEach(user => {
-                const className = user.class || 'Unassigned';
-                if (!grouped[className]) grouped[className] = [];
-                grouped[className].push(user);
+                const membership = user.classes && user.classes.length > 0 ? user.classes : [];
+                if (membership.length === 0) {
+                    grouped['Unassigned'].push(user);
+                } else {
+                    membership.forEach((className) => {
+                        if (!grouped[className]) grouped[className] = [];
+                        grouped[className].push(user);
+                    });
+                }
                 user.ecas?.forEach(eca => {
                     const matched = activityData.find(a => a.name.toLowerCase() === eca.toLowerCase());
                     const normalizedEca = matched ? matched.name : eca;
@@ -1312,7 +1335,7 @@ export function ClassDashboardPage() {
                         p_student_id: student.id,
                         p_message: 'Toilet/Break (Recess/After School)',
                         p_type: 'neutral',
-                        p_class_id: activeClass === 'all' ? (student.class || 'Unknown') : activeClass,
+                        p_class_id: activeClass === 'all' ? (getUserClasses(student)[0] || 'Unknown') : activeClass,
                         p_reason: 'Free time Break'
                     });
                     if (error) throw error;
@@ -1371,14 +1394,12 @@ export function ClassDashboardPage() {
                 userId: student.id,
                 id: student.id,
                 classNumber: index + 1,
-                class: student.class === 'Unassigned' ? null : (student.class || (activeClass !== 'all' ? activeClass : null))
             }));
 
-            // 1. Direct DB update safety net (instant, reliable)
+            // 1. Direct DB update safety net (instant, reliable) — class_number only (multi-class membership unchanged)
             const dbPromises = updates.map(u =>
                 (supabase as any).from('users').update({
                     class_number: u.classNumber,
-                    ...(u.class ? { class: u.class } : {})
                 }).eq('id', u.userId)
             );
             await Promise.all(dbPromises);
@@ -2135,7 +2156,7 @@ export function ClassDashboardPage() {
                                 const rawUsers = groupedUsers[targetClass] || [];
                                 const uniqueUsersMap = new Map();
                                 rawUsers.forEach(u => {
-                                    if (u.class && u.class !== 'Unassigned' && !uniqueUsersMap.has(u.id)) {
+                                    if ((u.classes?.length ?? 0) > 0 && !uniqueUsersMap.has(u.id)) {
                                         uniqueUsersMap.set(u.id, u);
                                     }
                                 });
@@ -2201,8 +2222,8 @@ export function ClassDashboardPage() {
                 <StudentNameSidebar
                     users={
                         activeClass === 'all'
-                            ? Object.values(groupedUsers).flat().filter(u => u.class && u.class !== 'Unassigned')
-                            : (groupedUsers[activeClass] || []).filter(u => u.class && u.class !== 'Unassigned')
+                            ? Object.values(groupedUsers).flat().filter(u => (u.classes?.length ?? 0) > 0)
+                            : (groupedUsers[activeClass] || [])
                     }
                     onQuickAward={handleQuickAward}
                     onClose={() => setShowNameSidebar(false)}
@@ -2240,7 +2261,7 @@ export function ClassDashboardPage() {
                                 const rawUsers = groupedUsers[targetClass] || [];
                                 const uniqueUsersMap = new Map();
                                 rawUsers.forEach(u => {
-                                    if (u.class && u.class !== 'Unassigned' && !uniqueUsersMap.has(u.id)) {
+                                    if ((u.classes?.length ?? 0) > 0 && !uniqueUsersMap.has(u.id)) {
                                         uniqueUsersMap.set(u.id, u);
                                     }
                                 });
@@ -2299,19 +2320,31 @@ export function ClassDashboardPage() {
                         ? (toNameMap(dailyHomeworkMap[activeClass]))
                         : selectedHomeworkStudentId === 'admin-setup-tomorrow'
                         ? (toNameMap(tomorrowHomeworkMap[activeClass]))
-                        : (selectedHomeworkStudent?.class && dailyHomeworkMap[selectedHomeworkStudent.class]
-                            ? toNameMap(dailyHomeworkMap[selectedHomeworkStudent.class])
-                            : undefined)
+                        : (() => {
+                            const hwClass =
+                                activeClass !== 'all'
+                                    ? activeClass
+                                    : getUserClasses(selectedHomeworkStudent)[0];
+                            return hwClass && dailyHomeworkMap[hwClass]
+                                ? toNameMap(dailyHomeworkMap[hwClass])
+                                : undefined;
+                        })()
                 }
                 isFirstStudent={
                     selectedHomeworkStudentId === 'admin-setup' || selectedHomeworkStudentId === 'admin-setup-tomorrow'
                         ? true
-                        : (selectedHomeworkStudent?.class ? !dailyHomeworkMap[selectedHomeworkStudent.class] : false)
+                        : (() => {
+                            const hwClass =
+                                activeClass !== 'all'
+                                    ? activeClass
+                                    : getUserClasses(selectedHomeworkStudent)[0];
+                            return hwClass ? !dailyHomeworkMap[hwClass] : false;
+                        })()
                 }
                 onSetupDailyHomework={async (items) => {
                     const targetClass = (selectedHomeworkStudentId === 'admin-setup' || selectedHomeworkStudentId === 'admin-setup-tomorrow')
                         ? activeClass
-                        : (selectedHomeworkStudent?.class || '');
+                        : (activeClass !== 'all' ? activeClass : getUserClasses(selectedHomeworkStudent)[0] || '');
                     if (!targetClass || targetClass === 'all') {
                         alert('無法為此班級設定今日功課 (Unable to setup homework for this class)');
                         return;

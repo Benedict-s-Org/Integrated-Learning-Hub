@@ -1,18 +1,22 @@
 import type { LearningSystemGradeKey } from './types';
 
+import { normalizeClasses } from '@/lib/users/classMembership';
+
 /**
- * Derive Learning System grade key from users.class (DEC-20261102-12).
+ * Derive Learning System grade key from users.classes (or legacy class string).
+ * Equal multi-class: first successfully parsed class wins (DEC-20261102-12 + multi-class).
  * Aligned with essay-marking `parseGradeFromClassName` → P.1–P.6.
  * Returns null if unparseable — callers must not guess.
  */
 export function parseLearningSystemGradeKey(
-  className?: string | null
+  classNameOrClasses?: string | string[] | null
 ): LearningSystemGradeKey | null {
-  if (!className) return null;
-  const trimmed = className.trim();
-  const match = trimmed.match(/^(?:P\.?|Primary\s*)?([1-6])(?:[A-Za-z]|\b)/i);
-  if (match) {
-    return `P.${match[1]}` as LearningSystemGradeKey;
+  const list = normalizeClasses(classNameOrClasses);
+  for (const name of list) {
+    const match = name.match(/^(?:P\.?|Primary\s*)?([1-6])(?:[A-Za-z]|\b)/i);
+    if (match) {
+      return `P.${match[1]}` as LearningSystemGradeKey;
+    }
   }
   return null;
 }

@@ -7,6 +7,7 @@ import { useDashboardTheme } from '@/context/DashboardThemeContext';
 import { getHKTodayString } from '@/utils/dateUtils';
 import { MISSING_HOMEWORK_TITLES } from '@/constants/rewardConfig';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { getUserClasses } from '@/lib/users/classMembership';
 import { fetchEnglishHomeworkState } from '@/lib/homework/englishMissing';
 import { buildMissingLedger, makeupKey, openMissingAnnouncement, submittedKeysWithHandedIn, type MissingLogInput } from '@/lib/homework/missingLedger';
 
@@ -258,7 +259,7 @@ export const BroadcastQuickBar: React.FC<BroadcastQuickBarProps> = ({
         try {
             const { data, error } = await (supabase as any)
                 .from('student_records')
-                .select('id, message, created_at, type, target_classes, student_id, broadcast_group_id, hidden_on_board, student:student_id(display_name, class)')
+                .select('id, message, created_at, type, target_classes, student_id, broadcast_group_id, hidden_on_board, student:student_id(display_name, classes)')
                 .eq('record_type', 'broadcast')
                 .eq('source', BROADCAST_SOURCE)
                 .eq('is_trash', false)
@@ -276,7 +277,8 @@ export const BroadcastQuickBar: React.FC<BroadcastQuickBarProps> = ({
                 let isVisible = false;
                 
                 // Exclude archived students
-                if (r.student?.class && isArchivedClassName(r.student.class)) return;
+                const rosterClasses = getUserClasses(r.student);
+                if (rosterClasses.length > 0 && rosterClasses.every((c) => isArchivedClassName(c))) return;
 
                 if (isAllClasses) isVisible = true;
                 else if (targetClasses.includes('ALL')) isVisible = true;
@@ -285,8 +287,10 @@ export const BroadcastQuickBar: React.FC<BroadcastQuickBarProps> = ({
                 } else if (!r.student_id) {
                     isVisible = true;
                 } else {
-                    const studentClass = (r.student?.class || '').trim().toUpperCase();
-                    isVisible = studentClass === currentClassUpper || !studentClass;
+                    const studentClasses = getUserClasses(r.student).map((c) => c.trim().toUpperCase());
+                    isVisible =
+                        studentClasses.includes(currentClassUpper) ||
+                        studentClasses.length === 0;
                 }
 
                 if (!isVisible || r.hidden_on_board) return;
@@ -333,7 +337,7 @@ export const BroadcastQuickBar: React.FC<BroadcastQuickBarProps> = ({
 
             const homeworkQuery = supabase
                 .from('morning_duty_logs')
-                .select('id, log_date, class, student_id, missing_items, student:users(display_name, class, class_number)')
+                .select('id, log_date, class, student_id, missing_items, student:users(display_name, classes, class_number)')
                 .not('missing_items', 'is', null)
                 .order('log_date', { ascending: false });
             

@@ -7,6 +7,7 @@ import { StudentHomework } from './tabs/StudentHomework';
 import { AvatarRenderer } from '../avatar/AvatarRenderer';
 import { AvatarImageItem, UserAvatarConfig } from '../avatar/avatarParts';
 import { Edit2 } from 'lucide-react';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 interface UserWithCoins {
     id: string;
@@ -116,7 +117,7 @@ export function StudentProfileModal({
                                     {student.display_name || 'Student'}
                                 </h3>
                                 <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">
-                                    {student.class || 'No Class'}
+                                    {formatClassesLabel(student, 'No Class')}
                                 </p>
                             </div>
                         </div>

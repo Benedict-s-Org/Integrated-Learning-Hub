@@ -17,6 +17,7 @@ import { coinService } from '@/services/coinService';
 import * as XLSX from 'xlsx';
 import { pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 // Simple native date formatter
 const formatDate = (dateStr: string) => {
@@ -156,10 +157,10 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                 } else {
                     const { data: usersData } = await supabase
                         .from('users')
-                        .select('class')
+                        .select('classes')
                         .eq('role', 'user');
                     if (usersData) {
-                        const names = Array.from(new Set(usersData.map((u: any) => u.class).filter((c: any) => Boolean(c) && !isArchivedClassName(c)))).sort() as string[];
+                        const names = distinctClassNamesFromUsers(usersData).filter((c) => !isArchivedClassName(c));
                         setClassesList(names);
                         if (names.length > 0) {
                             setSelectedClass(pickDefaultClass(names));
@@ -224,18 +225,22 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
         try {
             let studentsQuery = supabase
                 .from('users')
-                .select('id, username, display_name, class, class_number')
+                .select('id, username, display_name, classes, class_number')
                 .eq('role', 'user');
             
             if (selectedClass !== 'all') {
-                studentsQuery = studentsQuery.eq('class', selectedClass);
+                studentsQuery = studentsQuery.contains('classes', [selectedClass]);
             }
             
             const { data: studentsData, error: studentsError } = await studentsQuery;
             if (studentsError) throw studentsError;
             
             const currentStudents = (studentsData || [])
-                .filter((s: any) => !isArchivedClassName(s.class))
+                .filter((s: any) => {
+                    const active = getUserClasses(s).filter((c) => !isArchivedClassName(c));
+                    if (selectedClass !== 'all') return userBelongsToClass(s, selectedClass);
+                    return active.length > 0 || getUserClasses(s).length === 0;
+                })
                 .sort((a, b) => {
                     return (a.class_number || 0) - (b.class_number || 0);
                 });

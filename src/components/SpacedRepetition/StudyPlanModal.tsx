@@ -4,6 +4,7 @@ import { SpacedRepetitionSet } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { useSpacedRepetition } from '../../context/SpacedRepetitionContext';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 interface StudyPlanModalProps {
     onClose: () => void;
@@ -772,7 +773,7 @@ export function StudyPlanModal({ onClose, onStartStudyPlan }: StudyPlanModalProp
                                                                                     />
                                                                                     <div className="flex flex-col min-w-0">
                                                                                         <span className="text-sm font-medium truncate">{student.display_name || student.username}</span>
-                                                                                        <span className="text-[10px] text-gray-400 font-medium uppercase truncate">{student.class || 'Unassigned'}</span>
+                                                                                        <span className="text-[10px] text-gray-400 font-medium uppercase truncate">{formatClassesLabel(student)}</span>
                                                                                     </div>
                                                                                 </label>
                                                                             ))

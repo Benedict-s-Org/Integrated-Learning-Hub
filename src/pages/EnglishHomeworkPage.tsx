@@ -7,6 +7,7 @@ import { getHKTodayString } from '@/utils/dateUtils';
 import { playSuccessSound } from '@/utils/audio';
 import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { distinctClassNamesFromUsers, getUserClasses } from '@/lib/users/classMembership';
 
 type EnglishMaterial = {
     id: string;
@@ -70,10 +71,10 @@ export function EnglishHomeworkPage() {
     }, [selectedClass, selectedDate, activeTab]);
 
     const fetchClasses = async () => {
-        const { data } = await supabase.from('users').select('class').not('class', 'is', null);
+        const { data } = await supabase.from('users').select('classes');
         if (data) {
-            const unique = Array.from(new Set(data.map(d => d.class))).filter((c): c is string => !!c && !isArchivedClassName(c));
-            setAllClasses(unique.sort());
+            const unique = distinctClassNamesFromUsers(data).filter((c) => !isArchivedClassName(c));
+            setAllClasses(unique);
         }
     };
 
@@ -86,8 +87,8 @@ export function EnglishHomeworkPage() {
         setIsLoading(true);
         const { data: usersData } = await supabase
             .from('users')
-            .select('id, display_name, class_number, class')
-            .eq('class', selectedClass)
+            .select('id, display_name, class_number, classes')
+            .contains('classes', [selectedClass])
             .eq('role', 'user')
             .order('class_number');
         if (usersData) setStudents(usersData);
@@ -112,8 +113,8 @@ export function EnglishHomeworkPage() {
         if (students.length === 0) {
             const { data: usersData } = await supabase
                 .from('users')
-                .select('id, display_name, class_number, class')
-                .eq('class', selectedClass)
+                .select('id, display_name, class_number, classes')
+                .contains('classes', [selectedClass])
                 .eq('role', 'user')
                 .order('class_number');
             if (usersData) setStudents(usersData);

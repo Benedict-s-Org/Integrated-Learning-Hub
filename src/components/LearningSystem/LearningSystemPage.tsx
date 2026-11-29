@@ -7,6 +7,7 @@ import { TeacherFollowUpPanel } from './TeacherFollowUpPanel';
 import { LearningSystemAssignModal } from './LearningSystemAssignModal';
 import { LearningSystemProgressPanel } from './LearningSystemProgressPanel';
 import { fetchStudentsForAssignment } from '../../lib/learningSystem/assignmentService';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 type HubTab = 'overview' | 'checklist' | 'practice' | 'followup' | 'charts';
 
@@ -189,7 +190,7 @@ function InfoCard({ title, body }: { title: string; body: string }) {
 
 function StaffStudentCharts() {
   const [students, setStudents] = React.useState<
-    { id: string; display_name: string | null; username: string; class: string | null }[]
+    { id: string; display_name: string | null; username: string; classes: string[] }[]
   >([]);
   const [studentId, setStudentId] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
@@ -197,7 +198,14 @@ function StaffStudentCharts() {
   React.useEffect(() => {
     void fetchStudentsForAssignment()
       .then((rows) => {
-        setStudents(rows);
+        setStudents(
+          rows.map((r) => ({
+            id: r.id,
+            display_name: r.display_name,
+            username: r.username,
+            classes: r.classes,
+          })),
+        );
         if (rows[0]) setStudentId(rows[0].id);
       })
       .catch((err: any) => setError(err?.message || 'Could not load students.'));
@@ -223,7 +231,11 @@ function StaffStudentCharts() {
         >
           {students.map((s) => (
             <option key={s.id} value={s.id}>
-              {(s.display_name || s.username) + (s.class ? ` (${s.class})` : '')}
+              {(() => {
+                const label = formatClassesLabel(s, '');
+                const base = s.display_name || s.username;
+                return label ? `${base} (${label})` : base;
+              })()}
             </option>
           ))}
         </select>

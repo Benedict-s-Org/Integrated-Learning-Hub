@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Search, User, Check, Users, Filter } from 'lucide-react';
 import { useSpacedRepetition } from '../../context/SpacedRepetitionContext';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 interface SetAssignmentModalProps {
     setId: string;
@@ -201,10 +202,10 @@ export const SetAssignmentModal: React.FC<SetAssignmentModalProps> = ({
                                                 <p className="font-bold text-gray-900 truncate">{student.display_name || student.username}</p>
                                                 <div className="flex items-center gap-2 text-xs text-gray-500">
                                                     <span className="truncate">@{student.username}</span>
-                                                    {student.class && (
+                                                    {formatClassesLabel(student) !== 'Unassigned' && (
                                                         <>
                                                             <span className="w-1 h-1 rounded-full bg-gray-300" />
-                                                            <span className="text-blue-600 font-medium">{student.class}</span>
+                                                            <span className="text-blue-600 font-medium">{formatClassesLabel(student)}</span>
                                                         </>
                                                     )}
                                                 </div>

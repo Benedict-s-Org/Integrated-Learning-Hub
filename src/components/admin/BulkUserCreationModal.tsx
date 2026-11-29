@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X, Upload, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
+import { normalizeClasses } from '@/lib/users/classMembership';
 
 interface BulkUserCreationModalProps {
     isOpen: boolean;
@@ -14,7 +15,7 @@ interface UserInput {
     email: string;
     password: string;
     display_name?: string;
-    class?: string;
+    classes?: string[];
     role: 'user';
 }
 
@@ -44,7 +45,7 @@ export function BulkUserCreationModal({ isOpen, onClose, onSuccess, adminUserId 
                     email: email || '',
                     password: password || '123456', // Default password if missing
                     display_name: display_name || email.split('@')[0] || '',
-                    class: className || null,
+                    classes: normalizeClasses(className ? className.split(/[,，]/).map((p) => p.trim()) : []),
                     role: 'user'
                 } as UserInput;
             })

@@ -3,6 +3,7 @@ import { X, UserPlus, Calendar, CheckCircle, Search, Filter } from 'lucide-react
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 
 interface User {
   id: string;
@@ -57,7 +58,7 @@ const MemorizationAssignment: React.FC<MemorizationAssignmentProps> = ({
       console.log('Fetching students for contentId:', contentId);
       const { data: studentsData, error: studentsError } = await (supabase
         .from('users')
-        .select('id, username, display_name, class, class_number')
+        .select('id, username, display_name, classes, class_number')
         .eq('role', 'user')
         .order('username') as any);
 
@@ -66,7 +67,10 @@ const MemorizationAssignment: React.FC<MemorizationAssignmentProps> = ({
         throw studentsError;
       }
 
-      const studentsList = (studentsData || []).filter((s: User) => !isArchivedClassName(s.class));
+      const studentsList = (studentsData || []).filter((s: User) => {
+        const list = getUserClasses(s);
+        return list.length === 0 || list.some((c) => !isArchivedClassName(c));
+      });
       setStudents(studentsList);
       console.log('Fetched students count:', studentsList.length);
 
@@ -91,7 +95,7 @@ const MemorizationAssignment: React.FC<MemorizationAssignmentProps> = ({
             user_id: a.user_id,
             username: student?.username || 'Unknown Student',
             display_name: student?.display_name,
-            class: student?.class,
+            class: student ? formatClassesLabel(student) : undefined,
             class_number: student?.class_number,
             assigned_at: a.assigned_at,
             completed: a.completed,
@@ -185,21 +189,21 @@ const MemorizationAssignment: React.FC<MemorizationAssignmentProps> = ({
   const availableStudents = students.filter((s) => !assignedStudentIds.has(s.id));
 
   const availableClasses = Array.from(
-    new Set(students.map((s) => s.class).filter((c): c is string => Boolean(c) && c !== 'Unassigned' && !isArchivedClassName(c)))
+    new Set(students.flatMap((s) => getUserClasses(s)).filter((c) => c !== 'Unassigned' && !isArchivedClassName(c)))
   ).sort();
 
   const filteredAvailableStudents = availableStudents.filter((s) => {
     if (classFilter === 'unassigned') {
-      if (s.class && s.class !== 'Unassigned') return false;
+      if (getUserClasses(s).length > 0) return false;
     } else if (classFilter !== 'all') {
-      if (s.class !== classFilter) return false;
+      if (!userBelongsToClass(s, classFilter)) return false;
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const match =
         (s.display_name || '').toLowerCase().includes(q) ||
         (s.username || '').toLowerCase().includes(q) ||
-        (s.class || '').toLowerCase().includes(q);
+        formatClassesLabel(s).toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
@@ -309,7 +313,7 @@ const MemorizationAssignment: React.FC<MemorizationAssignmentProps> = ({
                       {(() => {
                         const groups: Record<string, User[]> = {};
                         filteredAvailableStudents.forEach(u => {
-                          const className = u.class || 'Unassigned';
+                          const className = formatClassesLabel(u);
                           if (!groups[className]) groups[className] = [];
                           groups[className].push(u);
                         });

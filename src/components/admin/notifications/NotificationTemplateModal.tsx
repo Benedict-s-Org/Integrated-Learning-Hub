@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { NotificationType } from '@/types/notifications';
 import { BROADCAST_SOURCE } from '@/constants/broadcastConfig';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses } from '@/lib/users/classMembership';
 
 interface NotificationTemplateModalProps {
     isOpen: boolean;
@@ -50,15 +51,23 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
                 ? availableClasses 
                 : selectedClassesForNew;
 
-            const { data: students, error } = await supabase
+            let query = supabase
                 .from('users')
-                .select('id, display_name, class')
-                .in('class', classesToFetch)
-                .order('class')
+                .select('id, display_name, classes')
+                .eq('role', 'user')
                 .order('display_name');
+            if (!selectedClassesForNew.includes('ALL')) {
+                query = query.overlaps('classes', classesToFetch) as typeof query;
+            }
+            const { data: students, error } = await query;
 
             if (error) throw error;
-            setAvailableStudents((students || []).filter((s: any) => !isArchivedClassName(s.class)));
+            setAvailableStudents(
+                (students || []).filter((s: any) => {
+                    const list = getUserClasses(s);
+                    return list.length === 0 || list.some((c) => !isArchivedClassName(c));
+                }),
+            );
         } catch (err) {
             console.error('Error fetching students:', err);
         }
@@ -141,7 +150,7 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
             // Fetch all records with a limit
             const { data: records, error } = await supabase
                 .from('student_records')
-                .select('id, type, message, created_at, student_id, record_type, target_classes, student:student_id(display_name, class)')
+                .select('id, type, message, created_at, student_id, record_type, target_classes, student:student_id(display_name, classes)')
                 .eq('record_type', 'broadcast')
                 .eq('source', BROADCAST_SOURCE)
                 .order('created_at', { ascending: false })
@@ -171,9 +180,9 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
                         count: 0
                     };
                 }
-                if (r.student?.class) {
-                    groups[key].classes.add(r.student.class);
-                }
+                getUserClasses(r.student).forEach((cn) => {
+                    groups[key].classes.add(cn);
+                });
                 groups[key].studentIds.push(r.id);
                 groups[key].count++;
             });
@@ -220,8 +229,8 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
             // 1. Get ALL students in the selected classes (Broadcast means everyone)
             const { data: allStudents, error: fetchError } = await (supabase as any)
                 .from('users')
-                .select('id, display_name, class')
-                .in('class', selectedClassesForNew);
+                .select('id, display_name, classes')
+                .overlaps('classes', selectedClassesForNew);
 
             if (fetchError) throw fetchError;
             if (!allStudents || allStudents.length === 0) {
@@ -417,7 +426,7 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
                                                                     ? 'bg-blue-600 border-blue-600 text-white shadow-sm' 
                                                                     : 'bg-slate-50 border-slate-100 text-slate-500 hover:border-blue-200 hover:bg-blue-50/50'}`}
                                                         >
-                                                            <span className={`text-[8px] font-black ${isSelected ? 'text-blue-100' : 'opacity-40'}`}>{s.class}</span>
+                                                            <span className={`text-[8px] font-black ${isSelected ? 'text-blue-100' : 'opacity-40'}`}>{formatClassesLabel(s)}</span>
                                                             {s.display_name}
                                                         </button>
                                                     );
@@ -470,7 +479,7 @@ export const NotificationTemplateModal: React.FC<NotificationTemplateModalProps>
                                                         key={id}
                                                         className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg shadow-sm animate-in zoom-in duration-200"
                                                     >
-                                                        <span className="text-[10px] font-black uppercase opacity-70">{student.class}</span>
+                                                        <span className="text-[10px] font-black uppercase opacity-70">{formatClassesLabel(student)}</span>
                                                         <span className="text-[11px] font-black">{student.display_name}</span>
                                                         <button 
                                                             onClick={() => setSelectedStudentIds(prev => prev.filter(i => i !== id))}

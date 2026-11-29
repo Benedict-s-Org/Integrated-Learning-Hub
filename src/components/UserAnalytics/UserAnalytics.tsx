@@ -35,6 +35,7 @@ import { HomeworkAnalyticsPanel } from './HomeworkAnalyticsPanel';
 import { LearningSystemProgressPanel } from '../LearningSystem/LearningSystemProgressPanel';
 import { PREFERRED_DEFAULT_CLASS, pickDefaultClass } from '../../constants/classDefaults';
 import { isArchivedClassName } from '../../utils/archiveClassExporter';
+import { formatClassesLabel, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
 import * as XLSX from 'xlsx';
 
 type TabType = 'overview' | 'students' | 'spelling' | 'proofreading' | 'memorization' | 'spaced_repetition' | 'learning_system' | 'activity' | 'homework';
@@ -237,17 +238,19 @@ const UserAnalytics: React.FC = () => {
     }
   };
 
-  const isStudentArchived = (studentClass?: string | null) => {
-    return isArchivedClassName(studentClass, archivedClasses);
+  const isStudentArchived = (student: { class?: string | null; classes?: string[] | null }) => {
+    const list = getUserClasses(student);
+    if (list.length === 0) return false;
+    return list.every((c) => isArchivedClassName(c, archivedClasses));
   };
 
   // Split students into active (existing) vs archived
   const activeStudents = useMemo(() => {
-    return students.filter(s => !isStudentArchived(s.class));
+    return students.filter((s) => !isStudentArchived(s));
   }, [students, archivedClasses]);
 
   const archivedStudents = useMemo(() => {
-    return students.filter(s => isStudentArchived(s.class));
+    return students.filter((s) => isStudentArchived(s));
   }, [students, archivedClasses]);
 
   // Distinct classes for dropdown filters
@@ -258,10 +261,10 @@ const UserAnalytics: React.FC = () => {
         if (c.name) set.add(c.name);
       }
     });
-    activeStudents.forEach(s => {
-      if (s.class && !isArchivedClassName(s.class, archivedClasses)) {
-        set.add(s.class);
-      }
+    activeStudents.forEach((s) => {
+      getUserClasses(s).forEach((cn) => {
+        if (!isArchivedClassName(cn, archivedClasses)) set.add(cn);
+      });
     });
     return Array.from(set).sort();
   }, [allDbClasses, activeStudents, archivedClasses]);
@@ -273,10 +276,10 @@ const UserAnalytics: React.FC = () => {
         if (c.name) set.add(c.name);
       }
     });
-    archivedStudents.forEach(s => {
-      if (s.class && isArchivedClassName(s.class, archivedClasses)) {
-        set.add(s.class);
-      }
+    archivedStudents.forEach((s) => {
+      getUserClasses(s).forEach((cn) => {
+        if (isArchivedClassName(cn, archivedClasses)) set.add(cn);
+      });
     });
     return Array.from(set).sort();
   }, [allDbClasses, archivedStudents, archivedClasses]);
@@ -300,7 +303,11 @@ const UserAnalytics: React.FC = () => {
   // Filter students based on class dropdown
   const classFilteredStudents = useMemo(() => {
     if (selectedClass === 'all') return scopedStudents;
-    return scopedStudents.filter(s => (s.class || 'Unassigned') === selectedClass);
+    return scopedStudents.filter((s) => {
+      if (selectedClass === 'Unassigned') return getUserClasses(s).length === 0;
+      if (selectedClass === 'all') return true;
+      return userBelongsToClass(s, selectedClass);
+    });
   }, [scopedStudents, selectedClass]);
 
   // Filter students by search text
@@ -311,7 +318,7 @@ const UserAnalytics: React.FC = () => {
       (student) =>
         (student.display_name?.toLowerCase() || '').includes(q) ||
         (student.username?.toLowerCase() || '').includes(q) ||
-        (student.class?.toLowerCase() || '').includes(q)
+        formatClassesLabel(student).toLowerCase().includes(q)
     );
   }, [classFilteredStudents, searchQuery]);
 
@@ -416,11 +423,13 @@ const UserAnalytics: React.FC = () => {
   const filteredRecentActivity = useMemo(() => {
     return recentActivity.filter(activity => {
       const student = students.find(s => s.user_id === activity.user_id);
-      const isArchived = student ? isStudentArchived(student.class) : false;
+      const isArchived = student ? isStudentArchived(student) : false;
       if (userScope === 'active' && isArchived) return false;
       if (userScope === 'archived' && !isArchived) return false;
       if (selectedClass !== 'all') {
-        if ((student?.class || 'Unassigned') !== selectedClass) return false;
+        if (selectedClass === 'Unassigned') {
+          if (getUserClasses(student || {}).length > 0) return false;
+        } else if (!userBelongsToClass(student || {}, selectedClass)) return false;
       }
       return true;
     });
@@ -435,7 +444,7 @@ const UserAnalytics: React.FC = () => {
       list = list.filter(s => 
         (s.display_name && s.display_name.toLowerCase().includes(q)) ||
         (s.username && s.username.toLowerCase().includes(q)) ||
-        (s.class && s.class.toLowerCase().includes(q))
+        formatClassesLabel(s).toLowerCase().includes(q)
       );
     }
 
@@ -473,9 +482,9 @@ const UserAnalytics: React.FC = () => {
       'No.': idx + 1,
       'Student Name': s.display_name,
       'Username': s.username,
-      'Class': s.class || 'No Class',
+      'Class': formatClassesLabel(s, 'No Class'),
       'Class Number': s.class_number || '',
-      'Class Status': isStudentArchived(s.class) ? 'Archived' : 'Active',
+      'Class Status': isStudentArchived(s) ? 'Archived' : 'Active',
       'Spelling Practices': s.spelling_practices,
       'Spelling Avg Score': s.spelling_avg_accuracy ? `${s.spelling_avg_accuracy}%` : 'N/A',
       'Proofreading Practices': s.proofreading_practices,
@@ -892,7 +901,7 @@ const UserAnalytics: React.FC = () => {
                     ) : (
                       filteredRecentActivity.map((activity, index) => {
                         const student = students.find(s => s.user_id === activity.user_id);
-                        const isArchived = student ? isStudentArchived(student.class) : false;
+                        const isArchived = student ? isStudentArchived(student) : false;
                         return (
                           <tr key={index} className="hover:bg-gray-50 transition-colors">
                             <td className="px-6 py-4 text-sm font-medium text-gray-900">
@@ -901,7 +910,7 @@ const UserAnalytics: React.FC = () => {
                                 onClick={() => {
                                   setSelectedStudentId(activity.user_id);
                                   setSelectedStudentName(activity.display_name);
-                                  setSelectedStudentClass(student?.class || '');
+                                  setSelectedStudentClass(getUserClasses(student)[0] || '');
                                   setSelectedStudentIsArchived(isArchived);
                                 }}
                                 className="text-blue-600 hover:text-blue-800 hover:underline text-left font-medium"
@@ -910,15 +919,15 @@ const UserAnalytics: React.FC = () => {
                               </button>
                             </td>
                             <td className="px-6 py-4 text-sm">
-                              {student?.class ? (
+                              {getUserClasses(student).length > 0 ? (
                                 isArchived ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                                     <Archive size={11} />
-                                    {student.class}
+                                    {formatClassesLabel(student)}
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                    {student.class}
+                                    {formatClassesLabel(student)}
                                   </span>
                                 )
                               ) : (
@@ -1080,7 +1089,7 @@ const UserAnalytics: React.FC = () => {
                       </tr>
                     ) : (
                       filteredStudents.map((student) => {
-                        const isArchived = isStudentArchived(student.class);
+                        const isArchived = isStudentArchived(student);
                         return (
                           <tr
                             key={student.user_id}
@@ -1097,7 +1106,7 @@ const UserAnalytics: React.FC = () => {
                                   onClick={() => {
                                     setSelectedStudentId(student.user_id);
                                     setSelectedStudentName(student.display_name);
-                                    setSelectedStudentClass(student.class || '');
+                                    setSelectedStudentClass(getUserClasses(student)[0] || '');
                                     setSelectedStudentIsArchived(isArchived);
                                   }}
                                 >
@@ -1108,16 +1117,16 @@ const UserAnalytics: React.FC = () => {
                             </td>
 
                             <td className="px-4 py-4 text-sm">
-                              {student.class ? (
+                              {getUserClasses(student).length > 0 ? (
                                 isArchived ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                                     <Archive size={11} />
-                                    <span>{student.class}</span>
+                                    <span>{formatClassesLabel(student)}</span>
                                     <span className="text-[10px] text-amber-600 font-normal">Archived</span>
                                   </span>
                                 ) : (
                                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                    {student.class}
+                                    {formatClassesLabel(student)}
                                     {student.class_number ? ` (#${student.class_number})` : ''}
                                   </span>
                                 )
@@ -1145,7 +1154,7 @@ const UserAnalytics: React.FC = () => {
                                     setProofreadingDetailStudent({
                                       userId: student.user_id,
                                       studentName: student.display_name,
-                                      className: student.class,
+                                      className: getUserClasses(student)[0] || '',
                                       isArchived
                                     });
                                   }}
@@ -1459,7 +1468,7 @@ const UserAnalytics: React.FC = () => {
                       </tr>
                     ) : (
                       filteredProofreadingStudents.map((student) => {
-                        const isArchived = isStudentArchived(student.class);
+                        const isArchived = isStudentArchived(student);
                         const hasPracticed = (student.proofreading_practices || 0) > 0;
                         const avgAcc = student.proofreading_avg_accuracy || 0;
 
@@ -1492,7 +1501,7 @@ const UserAnalytics: React.FC = () => {
                                   ? 'bg-amber-100 text-amber-800 border border-amber-300' 
                                   : 'bg-blue-100 text-blue-800 border border-blue-200'
                               }`}>
-                                {isArchived ? `📦 ${student.class || 'Unassigned'}` : (student.class || 'Unassigned')}
+                                {isArchived ? `📦 ${formatClassesLabel(student)}` : formatClassesLabel(student)}
                               </span>
                             </td>
 
@@ -1545,7 +1554,7 @@ const UserAnalytics: React.FC = () => {
                                 onClick={() => setProofreadingDetailStudent({
                                   userId: student.user_id,
                                   studentName: student.display_name,
-                                  className: student.class,
+                                  className: getUserClasses(student)[0] || '',
                                   isArchived
                                 })}
                                 disabled={!hasPracticed}
@@ -1758,7 +1767,8 @@ const UserAnalytics: React.FC = () => {
                 {classFilteredStudents.length === 0 && <option value="">No students</option>}
                 {classFilteredStudents.map((student) => (
                   <option key={student.user_id} value={student.user_id}>
-                    {(student.display_name || student.username) + (student.class ? ` (${student.class})` : '')}
+                    {(student.display_name || student.username) +
+                      (getUserClasses(student).length > 0 ? ` (${formatClassesLabel(student)})` : '')}
                   </option>
                 ))}
               </select>

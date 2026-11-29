@@ -24,6 +24,7 @@ import { REWARD_ICON_MAP, getEffectiveSubOptions } from '@/constants/rewardConfi
 import { ClassReward } from '@/components/admin/CoinAwardModal';
 import { RewardSubOptionOverlay } from '@/components/admin/RewardSubOptionOverlay';
 import React from 'react';
+import { formatClassesLabel } from '@/lib/users/classMembership';
 
 const SCANNER_EMAIL = 'scanner@system.local';
 
@@ -129,7 +130,7 @@ export function QRScannerPage() {
         try {
             const { data: studentData, error: fetchError } = await (supabase
                 .from('users' as any)
-                .select('id, username, class')
+                .select('id, username, classes')
                 .eq('qr_token', qrToken)
                 .single() as any);
 
@@ -463,7 +464,11 @@ export function QRScannerPage() {
                                 <span className="text-3xl font-bold text-white">{(student.display_name || student.username)?.charAt(0).toUpperCase() || '?'}</span>
                             </div>
                             <h2 className="text-2xl font-bold">{student.display_name || student.username}</h2>
-                            {student.class && <p className="text-white/60 mt-1 uppercase tracking-widest text-[10px] font-bold">Class: {student.class}</p>}
+                            {formatClassesLabel(student) !== 'Unassigned' && (
+                              <p className="text-white/60 mt-1 uppercase tracking-widest text-[10px] font-bold">
+                                Classes: {formatClassesLabel(student)}
+                              </p>
+                            )}
 
                             {/* Coin Display */}
                             <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 bg-yellow-500/20 text-yellow-400 font-bold rounded-full border border-yellow-500/30">
