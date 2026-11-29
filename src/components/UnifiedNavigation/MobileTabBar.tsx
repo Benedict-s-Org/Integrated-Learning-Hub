@@ -48,9 +48,9 @@ export const DEFAULT_TABS: TabConfig[] = [
         id: 'admin',
         icon: Shield,
         label: 'Admin',
-        page: 'admin',
+        page: 'assignmentManagement',
         adminOnly: true,
-        activePages: ['admin', 'database', 'assignmentManagement', 'assetUpload', 'assetGenerator', 'flowithTest', 'interactiveScanner', 'adminHomeworkRecord'],
+        activePages: ['assignmentManagement', 'interactiveScanner', 'adminHomeworkRecord'],
     },
 ];
 
@@ -69,13 +69,6 @@ interface MobileTabBarProps {
     userRole?: string;
     pendingCount?: number;
     onOpenNotifications?: () => void;
-    onOpenStudio?: () => void;
-    onOpenUploader?: () => void;
-    onOpenEditor?: () => void;
-    onOpenSpaceDesign?: () => void;
-    onOpenThemeDesigner?: () => void;
-    onOpenMapEditor?: () => void;
-    onOpenAssetUpload?: () => void;
 }
 
 export const MobileTabBar: React.FC<MobileTabBarProps> = ({
@@ -89,13 +82,6 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
     userRole,
     pendingCount = 0,
     onOpenNotifications,
-    onOpenStudio,
-    onOpenUploader,
-    onOpenEditor,
-    onOpenSpaceDesign,
-    onOpenThemeDesigner,
-    onOpenMapEditor,
-    onOpenAssetUpload,
 }) => {
     const { isMobileEmulator, isAdmin: authIsAdmin, isUserView } = useAuth();
     const [isMoreOpen, setIsMoreOpen] = useState(false);
@@ -179,13 +165,6 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
                 userRole={userRole}
                 pendingCount={pendingCount}
                 onOpenNotifications={() => { onOpenNotifications?.(); setIsMoreOpen(false); }}
-                onOpenStudio={() => { onOpenStudio?.(); setIsMoreOpen(false); }}
-                onOpenUploader={() => { onOpenUploader?.(); setIsMoreOpen(false); }}
-                onOpenEditor={() => { onOpenEditor?.(); setIsMoreOpen(false); }}
-                onOpenSpaceDesign={() => { onOpenSpaceDesign?.(); setIsMoreOpen(false); }}
-                onOpenThemeDesigner={() => { onOpenThemeDesigner?.(); setIsMoreOpen(false); }}
-                onOpenMapEditor={() => { onOpenMapEditor?.(); setIsMoreOpen(false); }}
-                onOpenAssetUpload={() => { onOpenAssetUpload?.(); setIsMoreOpen(false); }}
             />
         </>
     );

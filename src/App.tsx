@@ -19,12 +19,7 @@ import { Login } from './components/Auth/Login';
 import { ComponentInspector } from './components/debug/ComponentInspector';
 import { DataUiOverlay } from './components/debug/DataUiOverlay';
 import { ChangePasswordModal } from './components/Auth/ChangePasswordModal';
-import { UnifiedMapEditor } from './components/admin/UnifiedMapEditor';
-import { FurnitureUploader } from './components/furniture/FurnitureUploader';
-import { FurnitureEditor } from './components/editor/FurnitureEditor';
-import { FurnitureStudio } from './components/furniture/FurnitureStudio';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ThemeDesigner } from './components/admin/ThemeDesigner';
 import { GlobalUserStatus } from './components/Auth/GlobalUserStatus';
 import { AdminAnalyticsPage } from './pages/admin/AdminAnalyticsPage';
 import {
@@ -40,9 +35,6 @@ import {
 
 const ExamFormatterPage = lazy(() => import('./modules/exam-formatter/ExamFormatterPage'));
 const EssayMarkingPage = lazy(() => import('./modules/essay-marking/EssayMarkingPage'));
-const GripStation = lazy(() => import('./pages/GripStation').then(module => ({ default: module.GripStation })));
-const WritingStation = lazy(() => import('./pages/WritingStation').then(module => ({ default: module.WritingStation })));
-const AssessmentReport = lazy(() => import('./pages/AssessmentReport').then(module => ({ default: module.AssessmentReport })));
 const VocabImagePicker = lazy(() => import('./components/admin/VocabImagePicker').then(module => ({ default: module.VocabImagePicker })));
 const ProgressLogPage = lazy(() => import('./pages/ProgressLogPage').then(module => ({ default: module.ProgressLogPage })));
 const AdminHomeworkHabitPage = lazy(() => import('./pages/AdminHomeworkHabitPage'));
@@ -58,9 +50,8 @@ import SavedContent from './components/SavedContent/SavedContent';
 import ShuffledGameView from './components/ShuffledGameView/ShuffledGameView';
 import DictationView from './components/MemorizationView/DictationView';
 import { ImpersonationBanner } from './components/admin/ImpersonationBanner';
-import { X, Volume2, Layers, Gamepad2, Hammer } from 'lucide-react';
+import { Volume2, Layers, Gamepad2, Hammer } from 'lucide-react';
 import { GroupCompetitionPage } from './pages/GroupCompetitionPage';
-import { getRecommendedStation, getDeviceLabel, isMobileDevice } from './utils/deviceDetection';
 
 type AppState =
   | { page: 'new'; step: 'input'; text?: string; title?: string; editingContentId?: string }
@@ -69,10 +60,6 @@ type AppState =
   | { page: 'new'; step: 'shuffledGame'; words: Word[]; selectedIndices: number[]; text: string; title?: string; editingContentId?: string }
   | { page: 'new'; step: 'dictation'; words: Word[]; selectedIndices: number[]; text: string; title?: string; editingContentId?: string }
   | { page: 'saved' }
-  | { page: 'admin' }
-  | { page: 'assetGenerator' }
-  | { page: 'assetUpload' }
-  | { page: 'database' }
   | { page: 'practice'; memorizationState: MemorizationState }
   | { page: 'proofreading'; step: 'input' }
   | { page: 'proofreading'; step: 'answerSetting'; sentences: string[]; prefilledAnswers?: ProofreadingAnswer[]; exerciseNumber?: string }
@@ -94,13 +81,11 @@ type AppState =
   | { page: 'learningHub' }
   | { page: 'learningSystem'; assignmentId?: string; assignmentGradeKey?: string; assignmentTitle?: string }
   | { page: 'spacedRepetition'; focusSetId?: string; focusSetTitle?: string }
-  | { page: 'flowithTest' }
   | { page: 'wordSnake' }
   | { page: 'classDashboard' }
   | { page: 'scanner' }
   | { page: 'phonics'; section: 'wall' | 'blending' | 'games' | 'quiz' | 'builder' }
   | { page: 'notionHub' }
-  | { page: 'adminAvatarUploader' }
   | { page: 'avatarBuilder' }
   | { page: 'markerGenerator' }
   | { page: 'interactiveScanner' }
@@ -108,19 +93,16 @@ type AppState =
   | { page: 'adminHomeworkHabit' }
   | { page: 'broadcastManagement' }
   | { page: 'audioManagement' }
-  | { page: 'adminTimetable' }
   | { page: 'readingComprehension'; practiceId?: string; assignmentId?: string }
   | { page: 'adminAnalytics' }
   | { page: 'groupCompetition' }
-  | { page: 'gripStation' }
-  | { page: 'writingStation' }
-  | { page: 'assessmentReport' }
   | { page: 'examFormatter' }
   | { page: 'essayMarking' }
   | { page: 'vocabImagePicker' }
   | { page: 'progressLog' }
   | { page: 'phonicsDashboard' }
-  | { page: 'adminHomeworkMakeup' };
+  | { page: 'adminHomeworkMakeup' }
+  | { page: 'morningDuties' };
 
 function AppContent() {
   const navigate = useNavigate();
@@ -132,6 +114,13 @@ function AppContent() {
       try {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object' && 'page' in parsed) {
+          const removedPages = new Set([
+            'admin', 'database', 'assetUpload', 'assetGenerator', 'flowithTest',
+            'adminAvatarUploader', 'adminTimetable', 'gripStation', 'writingStation', 'assessmentReport',
+          ]);
+          if (removedPages.has(parsed.page)) {
+            return { page: 'classDashboard' };
+          }
           return parsed as AppState;
         }
       } catch (e) {
@@ -158,21 +147,8 @@ function AppContent() {
   // Memory Palace Context Handlers
   const {
     toggleShop,
-    toggleStudio,
-    toggleEditor,
-    toggleUploader,
-    toggleMapEditor,
-    toggleAssetUpload,
-    toggleSpaceDesign,
-    toggleThemeDesigner,
-    toggleFurniturePanel,
-    toggleHistoryPanel,
-    toggleMemoryPanel,
     toggleTransformPanel,
-    setView,
     uiState,
-    uiAssets,
-    setUiAssets,
     coins,
     houseLevel,
     setHouseLevel,
@@ -187,8 +163,6 @@ function AppContent() {
     setCustomCatalog,
     setCustomWalls,
     setCustomFloors,
-    fullModels,
-    setCustomModels,
   } = useMemoryPalaceContext();
   const { buyItem } = useInventory();
   const [showComponentInspector, setShowComponentInspector] = useState(() => {
@@ -235,8 +209,6 @@ function AppContent() {
     if (!user && !loading) {
       const isRestrictedState =
         appState.page === 'saved' ||
-        appState.page === 'admin' ||
-        appState.page === 'database' ||
         (appState.page === 'spelling' && appState.step === 'saved') ||
         appState.page === 'practice';
 
@@ -289,7 +261,7 @@ function AppContent() {
 
     // Redirect staff members away from admin-only pages
     if (isStaff) {
-      const adminOnlyPages = ['admin', 'database', 'adminAnalytics', 'superAdmin', 'notionDatabaseConfig'];
+      const adminOnlyPages = ['adminAnalytics', 'superAdmin', 'notionDatabaseConfig'];
       if (adminOnlyPages.includes(appState.page)) {
         setAppState({ page: 'classDashboard' });
       }
@@ -298,11 +270,9 @@ function AppContent() {
 
     // Redirect students away from admin/staff pages
     const adminOrStaffPages = [
-      'admin', 'database', 'adminAnalytics', 'superAdmin', 'notionDatabaseConfig',
+      'adminAnalytics', 'superAdmin', 'notionDatabaseConfig',
       'classDashboard', 'assignmentManagement', 'adminHomeworkRecord', 'adminHomeworkHabit',
-      'broadcastManagement', 'adminTimetable', 'progressLog', 'audioManagement',
-      'furnitureStudio', 'furnitureEditor', 'assetUploader', 'multiFormatUpload',
-      'spaceDesign', 'mapEditor', 'themeDesigner', 'avatarAssetManager', 'uiBuilder',
+      'broadcastManagement', 'progressLog', 'audioManagement',
       'examFormatter', 'essayMarking', 'vocabImagePicker', 'phonicsDashboard', 'adminHomeworkMakeup'
     ];
     if (adminOrStaffPages.includes(appState.page)) {
@@ -369,15 +339,12 @@ function AppContent() {
   // Check if user is trying to access restricted pages
   const isRestrictedPage =
     appState.page === 'saved' ||
-    appState.page === 'admin' ||
-    appState.page === 'database' ||
     appState.page === 'learningHub' ||
     appState.page === 'progress' ||
     appState.page === 'assignments' ||
     appState.page === 'assignmentManagement' ||
     appState.page === 'spacedRepetition' ||
     appState.page === 'wordSnake' ||
-    appState.page === 'flowithTest' ||
     appState.page === 'adminAnalytics' ||
     (appState.page === 'classDashboard' && !isStaff);
 
@@ -393,7 +360,7 @@ function AppContent() {
 
   const handlePageChange = (page: PageType) => {
     // Check if user is trying to access restricted pages without authentication
-    if (!user && (page === 'saved' || page === 'admin' || page === 'assetGenerator' || page === 'assetUpload' || page === 'database' || page === 'spelling' || page === 'progress' || page === 'assignments' || page === 'assignmentManagement' || page === 'proofreadingAssignments' || page === 'learningHub' || page === 'spacedRepetition' || page === 'wordSnake' || page === 'classDashboard' || page === 'scanner' || page === 'notionHub' || page === 'phonics' || page === 'adminAvatarUploader' || page === 'avatarBuilder' || page === 'interactiveScanner' || page === 'adminHomeworkRecord' || page === 'broadcastManagement' || page === 'readingComprehension' || page === 'adminTimetable' || page === 'adminAnalytics' || page === 'examFormatter' || page === 'vocabImagePicker' || page === 'phonicsDashboard' || page === 'adminHomeworkMakeup')) {
+    if (!user && (page === 'saved' || page === 'spelling' || page === 'progress' || page === 'assignments' || page === 'assignmentManagement' || page === 'proofreadingAssignments' || page === 'learningHub' || page === 'spacedRepetition' || page === 'wordSnake' || page === 'classDashboard' || page === 'scanner' || page === 'notionHub' || page === 'phonics' || page === 'avatarBuilder' || page === 'interactiveScanner' || page === 'adminHomeworkRecord' || page === 'broadcastManagement' || page === 'readingComprehension' || page === 'adminAnalytics' || page === 'examFormatter' || page === 'vocabImagePicker' || page === 'phonicsDashboard' || page === 'adminHomeworkMakeup')) {
       alert('Please log in with an administrator account to access this page.');
       return;
     }
@@ -433,12 +400,6 @@ function AppContent() {
       setAppState({ page: 'memorizationAssignments' });
     } else if (page === 'saved') {
       setAppState({ page: 'saved' });
-    } else if (page === 'admin') {
-      setAppState({ page: 'admin' });
-    } else if (page === 'assetUpload') {
-      setAppState({ page: 'assetUpload' });
-    } else if (page === 'database') {
-      setAppState({ page: 'database' });
     } else if (page === 'proofreading') {
       // Admins go to input, students go to assignments
       if (isAdmin) {
@@ -467,8 +428,6 @@ function AppContent() {
       setAppState({ page: 'learningSystem' });
     } else if (page === 'spacedRepetition') {
       setAppState({ page: 'spacedRepetition' });
-    } else if (page === 'flowithTest') {
-      setAppState({ page: 'flowithTest' });
     } else if (page === 'wordSnake') {
       setAppState({ page: 'wordSnake' });
     } else if (page === 'classDashboard') {
@@ -479,8 +438,6 @@ function AppContent() {
       setAppState({ page: 'notionHub' });
     } else if (page === 'phonics') {
       setAppState({ page: 'phonics', section: 'wall' });
-    } else if (page === 'adminAvatarUploader') {
-      setAppState({ page: 'adminAvatarUploader' });
     } else if (page === 'avatarBuilder') {
       setAppState({ page: 'avatarBuilder' });
     } else if (page === 'interactiveScanner') {
@@ -494,18 +451,10 @@ function AppContent() {
       setAppState({ page: 'broadcastManagement' });
     } else if (page === 'readingComprehension') {
       setAppState({ page: 'readingComprehension' });
-    } else if (page === 'adminTimetable') {
-      setAppState({ page: 'adminTimetable' });
     } else if (page === 'adminAnalytics') {
       setAppState({ page: 'adminAnalytics' });
     } else if (page === 'groupCompetition') {
       setAppState({ page: 'groupCompetition' });
-    } else if (page === 'gripStation') {
-      setAppState({ page: 'gripStation' });
-    } else if (page === 'writingStation') {
-      setAppState({ page: 'writingStation' });
-    } else if (page === 'assessmentReport') {
-      setAppState({ page: 'assessmentReport' });
     } else if (page === 'examFormatter') {
       setAppState({ page: 'examFormatter' });
     } else if (page === 'essayMarking') {
@@ -908,73 +857,22 @@ function AppContent() {
                   onEditContent={handleEditSavedContent}
                 />
               );
-            case 'admin':
-              return <AdminPanel
-                onNavigateToAssets={() => setAppState({ page: 'assetUpload' })}
-                onOpenMapEditor={toggleMapEditor}
-                onNavigateToAvatarUploader={() => setAppState({ page: 'adminAvatarUploader' })}
-                onNavigateToAvatarBuilder={() => setAppState({ page: 'avatarBuilder' })}
-                onNavigateToMarkerGenerator={() => setAppState({ page: 'markerGenerator' })}
-                onNavigateToPhonicsDashboard={() => setAppState({ page: 'phonicsDashboard' })}
-                onNavigateToAudioManagement={() => setAppState({ page: 'audioManagement' })}
-              />;
             case 'interactiveScanner':
               return <InteractiveScanQuizPage />;
             case 'groupCompetition':
               return <GroupCompetitionPage />;
-            case 'gripStation':
-              return <GripStation />;
-            case 'writingStation':
-              return <WritingStation />;
-            case 'assessmentReport':
-              return <AssessmentReport />;
             case 'markerGenerator':
-              return <MarkerGenerator onBack={() => setAppState({ page: 'admin' })} />;
+              return <MarkerGenerator onBack={() => setAppState({ page: 'assignmentManagement' })} />;
             case 'vocabImagePicker':
-              return <VocabImagePicker onBack={() => setAppState({ page: 'admin' })} />;
+              return <VocabImagePicker />;
             case 'phonicsDashboard':
               return (
                 <PhonicsDashboard 
-                  onBack={() => setAppState({ page: 'admin' })} 
+                  onBack={() => setAppState({ page: 'assignmentManagement' })} 
                 />
               );
-            case 'assetUpload':
-              return (
-                <div className="h-full bg-background p-4 md:p-8 flex flex-col overflow-hidden">
-                  <div className="max-w-7xl mx-auto w-full h-full flex flex-col gap-4">
-                    <div className="flex items-center justify-between shrink-0">
-                      <h1 className="text-2xl font-bold">Asset Management Center</h1>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => setAppState({ page: 'assetGenerator' })}
-                          className="px-4 py-2 text-sm bg-secondary hover:bg-secondary/80 rounded-md transition-colors"
-                        >
-                          Switch to AI Generator
-                        </button>
-                        <button
-                          onClick={() => setAppState({ page: 'admin' })}
-                          className="px-4 py-2 text-sm bg-primary text-primary-foreground hover:bg-primary/90 rounded-md transition-colors"
-                        >
-                          Back to Admin
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex-1 min-h-0 border rounded-lg shadow-sm overflow-hidden bg-white">
-                      <AssetUploadCenter
-                        assets={uiAssets}
-                        onAddAsset={(asset) => setUiAssets(prev => [...prev, asset])}
-                        onRemoveAsset={(id) => setUiAssets(prev => prev.filter(a => a.id !== id))}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            case 'assetGenerator':
-              return <AssetGenerator />;
             case 'progressLog':
               return <ProgressLogPage />;
-            case 'database':
-              return <ContentDatabase />;
             case 'examFormatter':
               return <ExamFormatterPage />;
             case 'essayMarking':
@@ -1209,8 +1107,6 @@ function AppContent() {
               return <AssignedProofreadingPractices onLoadContent={handleLoadAssignedProofreadingPractice} />;
             case 'memorizationAssignments':
               return <AssignedMemorizations onLoadContent={(state: any) => handleLoadAssignedContent(state, 'memorizationAssignments')} />;
-            case 'adminAvatarUploader':
-              return <AdminAssetUploader />;
             case 'avatarBuilder':
               return <AvatarBuilderPage />;
             case 'learningHub':
@@ -1265,8 +1161,6 @@ function AppContent() {
                   assignmentId={appState.assignmentId}
                 />
               );
-            case 'flowithTest':
-              return <FlowithTestPage />;
             case 'adminAnalytics':
               return <AdminAnalyticsPage />;
             case 'wordSnake':
@@ -1320,8 +1214,6 @@ function AppContent() {
               );
             case 'adminHomeworkRecord':
               return <AdminHomeworkManagementPage />;
-            case 'adminTimetable':
-              return <AdminTimetablePage />;
             case 'broadcastManagement':
               return <BroadcastManagementPage />;
             case 'readingComprehension':
@@ -1370,17 +1262,8 @@ function AppContent() {
     if (appState.page === 'spacedRepetition') {
       return 'spacedRepetition';
     }
-    if (appState.page === 'admin' || appState.page === 'markerGenerator') {
-      return 'admin';
-    }
-    if (appState.page === 'assetGenerator') {
-      return 'assetGenerator';
-    }
-    if (appState.page === 'assetUpload') {
-      return 'assetUpload';
-    }
-    if (appState.page === 'database') {
-      return 'database';
+    if (appState.page === 'markerGenerator') {
+      return 'markerGenerator';
     }
     if (appState.page === 'progress') {
       return 'progress';
@@ -1439,13 +1322,6 @@ function AppContent() {
             onLogin={handleLogin}
             isNavOpen={isNavOpen}
             onToggle={() => setIsNavOpen(!isNavOpen)}
-            onOpenStudio={toggleStudio}
-            onOpenUploader={toggleUploader}
-            onOpenEditor={toggleEditor}
-            onOpenSpaceDesign={toggleSpaceDesign}
-            onOpenThemeDesigner={toggleThemeDesigner}
-            onOpenMapEditor={toggleMapEditor}
-            onOpenAssetUpload={toggleAssetUpload}
           />
         )}
         {!['scanner'].includes(appState.page) && (
@@ -1457,13 +1333,6 @@ function AppContent() {
             onSignOut={signOut}
             userName={user?.display_name || user?.username}
             userRole={user?.role}
-            onOpenStudio={toggleStudio}
-            onOpenUploader={toggleUploader}
-            onOpenEditor={toggleEditor}
-            onOpenSpaceDesign={toggleSpaceDesign}
-            onOpenThemeDesigner={toggleThemeDesigner}
-            onOpenMapEditor={toggleMapEditor}
-            onOpenAssetUpload={toggleAssetUpload}
           />
         )}
         <main
@@ -1480,33 +1349,11 @@ function AppContent() {
           {/* Global Top-Right Login/User Button */}
           <GlobalUserStatus />
           <ErrorBoundary>
-            {isMobileDevice() && (appState.page === 'new' && appState.step === 'input') && (
-              <div className="mx-4 mt-4 mb-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm flex items-center justify-between">
-                <p className="text-blue-800 font-medium">
-                  Recommended for this device: {getDeviceLabel().english} / {getDeviceLabel().chinese}
-                </p>
-                <button
-                  onClick={() => {
-                    const station = getRecommendedStation();
-                    if (station === 'grip') setAppState({ page: 'gripStation' });
-                    else if (station === 'writing') setAppState({ page: 'writingStation' });
-                  }}
-                  className="px-4 py-1.5 bg-blue-600 text-white rounded-md font-bold text-xs hover:bg-blue-700 transition-colors shrink-0 ml-4"
-                >
-                  Go to {getRecommendedStation() === 'grip' ? 'Grip Station' : 'Writing Station'} / 
-                  前往{getRecommendedStation() === 'grip' ? '握筆站' : '書寫站'}
-                </button>
-              </div>
-            )}
             {renderCurrentView()}
           </ErrorBoundary>
         </main>
         <GlobalDiagnosticPanel currentPage={getDiagnosticPage()} />
         <ComponentInspector enabled={showComponentInspector} />
-        <UnifiedMapEditor
-          isOpen={uiState.showMapEditor}
-          onClose={toggleMapEditor}
-        />
 
         {uiState.showShop && (
           <ShopView
@@ -1530,129 +1377,6 @@ function AppContent() {
             onApplyBlueprint={() => { }}
             onApplySystemStyle={handleApplySystemStyle}
           />
-        )}
-
-        {uiState.showSpaceDesign && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div className="w-full h-full bg-white flex flex-col">
-              <SpaceDesignCenter
-                onClose={toggleSpaceDesign}
-                fullCatalog={fullCatalog as any[]}
-                activeWall={customWalls.find((w: any) => w.id === activeWallId) || null}
-                activeFloor={customFloors.find((f: any) => f.id === activeFloorId) || null}
-                customWalls={customWalls as any[]}
-                customFloors={customFloors as any[]}
-                activeWallId={activeWallId}
-                activeFloorId={activeFloorId}
-                onSelectWall={setActiveWallId}
-                onSelectFloor={setActiveFloorId}
-              />
-            </div>
-          </div>
-        )}
-
-        {uiState.showAssetUpload && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] overflow-hidden">
-              <div className="h-full flex flex-col">
-                <div className="p-4 border-b flex justify-between items-center bg-slate-50">
-                  <h3 className="font-bold text-xl">素材上傳中心</h3>
-                  <button onClick={toggleAssetUpload} className="p-2 hover:bg-slate-200 rounded-full">
-                    <X className="w-6 h-6" />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-auto">
-                  <AssetUploadCenter
-                    assets={uiAssets}
-                    onAddAsset={(asset) => setUiAssets(prev => [...prev, asset])}
-                    onRemoveAsset={(id) => setUiAssets(prev => prev.filter(a => a.id !== id))}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-
-
-        {uiState.showThemeDesigner && (
-          <div className="fixed inset-0 z-50 flex bg-background/80 backdrop-blur-sm">
-            <div className="flex-1 flex flex-col h-screen overflow-hidden">
-              <ThemeDesigner onClose={toggleThemeDesigner} />
-            </div>
-          </div>
-        )}
-
-        {uiState.showStudio && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[90vh] overflow-hidden flex flex-col">
-              <div className="p-4 border-b flex justify-between items-center bg-slate-50">
-                <h3 className="font-bold text-xl">幾何家具設計室</h3>
-                <button onClick={toggleStudio} className="p-2 hover:bg-slate-200 rounded-full text-slate-500">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-hidden">
-                <FurnitureStudio
-                  onClose={toggleStudio}
-                  onSave={(furniture, model) => {
-                    setCustomCatalog((prev) => [...prev, furniture]);
-                    setCustomModels((prev) => ({ ...prev, [furniture.id]: model }));
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {uiState.showUploader && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl h-[90vh] overflow-hidden flex flex-col">
-              <div className="p-4 border-b flex justify-between items-center bg-slate-50">
-                <h3 className="font-bold text-xl">家具上傳中心</h3>
-                <button onClick={toggleUploader} className="p-2 hover:bg-slate-200 rounded-full text-slate-500">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-hidden">
-                <FurnitureUploader
-                  onClose={toggleUploader}
-                  onSave={(newFurniture) => {
-                    setCustomCatalog((prev) => [...prev, newFurniture]);
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {uiState.showEditor && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[90vh] overflow-hidden flex flex-col">
-              <div className="p-4 border-b flex justify-between items-center bg-slate-50">
-                <h3 className="font-bold text-xl">資產編輯器</h3>
-                <button onClick={toggleEditor} className="p-2 hover:bg-slate-200 rounded-full text-slate-500">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-hidden">
-                <FurnitureEditor
-                  onClose={toggleEditor}
-                  customCatalog={fullCatalog as any[]}
-                  onUpdate={(updated) => setCustomCatalog((prev: any[]) => prev.map(i => i.id === updated.id ? updated : i))}
-                  onDelete={(id) => setCustomCatalog((prev: any[]) => prev.filter(i => i.id !== id))}
-                  customWalls={customWalls as any[]}
-                  customFloors={customFloors as any[]}
-                  onUpdateWall={() => { }}
-                  onUpdateFloor={() => { }}
-                  onDeleteWall={() => { }}
-                  onDeleteFloor={() => { }}
-                  onEnterTransformMode={(id) => toggleTransformPanel(id)}
-                  customModels={fullModels}
-                />
-              </div>
-            </div>
-          </div>
         )}
 
         {uiState.showTransformPanel && uiState.transformTargetId && (() => {
@@ -1693,7 +1417,6 @@ function AppContent() {
 
 // Lazy load standalone pages
 const QRScannerPage = lazy(() => import('./pages/QRScannerPage.tsx'));
-const AdminUIBuilderPage = lazy(() => import('./pages/AdminUIBuilderPage.tsx'));
 const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage.tsx').then(m => ({ default: m.AdminUsersPage })));
 const AdminStudentLevelsPage = lazy(() => import('./pages/AdminStudentLevelsPage.tsx').then(m => ({ default: m.AdminStudentLevelsPage })));
 const NavigationManagementPage = lazy(() => import('./pages/admin/NavigationManagementPage'));
@@ -1702,9 +1425,7 @@ const AuditLogsPage = lazy(() => import('./pages/admin/AuditLogsPage').then(m =>
 const SuperAdminPanel = lazy(() => import('./pages/SuperAdminPanel.tsx').then(m => ({ default: m.SuperAdminPanel })));
 const AdminProgressPage = lazy(() => import('./pages/AdminProgressPage.tsx').then(m => ({ default: m.AdminProgressPage })));
 const InteractiveScanQuizPage = lazy(() => import('./pages/InteractiveScanQuizPage').then(module => ({ default: module.InteractiveScanQuizPage })));
-const AdminCityEditorPage = lazy(() => import('./pages/AdminCityEditorPage.tsx'));
 const AdminHomeworkManagementPage = lazy(() => import('./pages/admin/AdminHomeworkManagementPage.tsx'));
-const AdminTimetablePage = lazy(() => import('./pages/AdminTimetablePage.tsx'));
 const RegionPage = lazy(() => import('./pages/RegionPage.tsx'));
 const PhonicsLayout = lazy(() => import('./components/phonics/PhonicsLayout.tsx').then(m => ({ default: m.PhonicsLayout })));
 const PhonicsSoundWall = lazy(() => import('./pages/PhonicsSoundWall.tsx').then(m => ({ default: m.PhonicsSoundWall })));
@@ -1724,14 +1445,11 @@ const SpacedRepetitionPage = lazy(() => import('./components/SpacedRepetition/Sp
 const LearningSystemPage = lazy(() => import('./components/LearningSystem/LearningSystemPage').then(m => ({ default: m.LearningSystemPage })));
 const NotionHub = lazy(() => import('./components/NotionHub/NotionHub').then(m => ({ default: m.NotionHub })));
 const LearningCommunityPage = lazy(() => import('./pages/LearningCommunityPage').then(m => ({ default: m.LearningCommunityPage })));
-const FlowithTestPage = lazy(() => import('./pages/FlowithTestPage').then(m => ({ default: m.FlowithTestPage })));
 const IPadInteractiveZone = lazy(() => import('./pages/IPadInteractiveZone').then(m => ({ default: m.IPadInteractiveZone })));
 const ClassDashboardPage = lazy(() => import('./pages/ClassDashboardPage').then(m => ({ default: m.ClassDashboardPage })));
 const ClassDashGuestPage = lazy(() => import('./pages/ClassDashGuestPage'));
 const MorningDutiesPage = lazy(() => import('./components/MorningDuties/MorningDutiesPage').then(m => ({ default: m.MorningDutiesPage })));
 
-const AdminPanel = lazy(() => import('./components/AdminPanel/AdminPanel'));
-const ContentDatabase = lazy(() => import('./components/ContentDatabase/ContentDatabase'));
 const ProofreadingInput = lazy(() => import('./components/ProofreadingInput/ProofreadingInput'));
 const ProofreadingAnswerSetting = lazy(() => import('./components/ProofreadingAnswerSetting/ProofreadingAnswerSetting'));
 const ProofreadingPreview = lazy(() => import('./components/ProofreadingPreview/ProofreadingPreview'));
@@ -1747,12 +1465,8 @@ const SavedPractices = lazy(() => import('./components/SavedPractices/SavedPract
 const StudentProgress = lazy(() => import('./components/StudentProgress/StudentProgress'));
 const UserAnalytics = lazy(() => import('./components/UserAnalytics/UserAnalytics'));
 const AssignmentManagement = lazy(() => import('./components/AssignmentManagement/AssignmentManagement'));
-const AssetGenerator = lazy(() => import('./components/admin/AssetGenerator').then(m => ({ default: m.AssetGenerator })));
-const AdminAssetUploader = lazy(() => import('./components/admin/AdminAssetUploader').then(m => ({ default: m.AdminAssetUploader })));
 const AvatarBuilderPage = lazy(() => import('./components/avatar/AvatarBuilderPage').then(m => ({ default: m.AvatarBuilderPage })));
 const ShopView = lazy(() => import('./components/shop/ShopView').then(m => ({ default: m.ShopView })));
-const SpaceDesignCenter = lazy(() => import('./components/SpaceDesignCenter').then(m => ({ default: m.SpaceDesignCenter })));
-const AssetUploadCenter = lazy(() => import('./components/ui-builder/AssetUploadCenter').then(m => ({ default: m.AssetUploadCenter })));
 const TransformPanel = lazy(() => import('./components/TransformPanel').then(m => ({ default: m.TransformPanel })));
 const MarkerGenerator = lazy(() => import('./components/admin/MarkerGenerator').then(m => ({ default: m.MarkerGenerator })));
 
@@ -1815,14 +1529,6 @@ function AppRoutes() {
             element={
               <Suspense fallback={<PageLoader />}>
                 <AnagramApp />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/admin/ui-builder"
-            element={
-              <Suspense fallback={<PageLoader />}>
-                <AdminUIBuilderPage />
               </Suspense>
             }
           />
@@ -1923,14 +1629,6 @@ function AppRoutes() {
             }
           />
           <Route
-            path="/admin/city-editor"
-            element={
-              <Suspense fallback={<PageLoader />}>
-                <AdminCityEditorPage />
-              </Suspense>
-            }
-          />
-          <Route
             path="/admin/homework-record"
             element={
               <Suspense fallback={<PageLoader />}>
@@ -1979,14 +1677,6 @@ function AppRoutes() {
             element={
               <Suspense fallback={<PageLoader />}>
                 <BroadcastManagementPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/admin/timetable"
-            element={
-              <Suspense fallback={<PageLoader />}>
-                <AdminTimetablePage />
               </Suspense>
             }
           />

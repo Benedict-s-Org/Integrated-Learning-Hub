@@ -14,7 +14,6 @@ import {
     LayoutGrid,
     FolderKanban,
     Database,
-    Sparkles,
     LogOut,
     LogIn,
     ChevronLeft,
@@ -25,16 +24,11 @@ import {
     Building2,
     History,
     PenTool,
-    Upload,
-    Map,
     Layout,
     BarChart3,
-    FolderUp,
-    Palette,
     Users,
     Tablet,
     Smartphone,
-    Activity,
     Camera,
     QrCode,
     FileText,
@@ -54,13 +48,6 @@ interface UnifiedNavigationProps {
     isNavOpen: boolean;
     onToggle: () => void;
     onLogin?: () => void;
-    onOpenStudio?: () => void;
-    onOpenUploader?: () => void;
-    onOpenEditor?: () => void;
-    onOpenSpaceDesign?: () => void;
-    onOpenThemeDesigner?: () => void;
-    onOpenMapEditor?: () => void;
-    onOpenAssetUpload?: () => void;
     pendingCount?: number;
     onOpenNotifications?: () => void;
 }
@@ -71,13 +58,6 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
     isNavOpen,
     onToggle,
     onLogin,
-    onOpenStudio,
-    onOpenUploader,
-    onOpenEditor,
-    onOpenSpaceDesign,
-    onOpenThemeDesigner,
-    onOpenMapEditor,
-    onOpenAssetUpload,
     pendingCount = 0,
     onOpenNotifications,
 }) => {
@@ -407,14 +387,6 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => onPageChange('progress')}
                                 />
                             )}
-                            {isItemVisible('database') && (
-                                <NavItem
-                                    icon={Database}
-                                    label="Database"
-                                    isActive={currentPage === 'database'}
-                                    onClick={() => onPageChange('database')}
-                                />
-                            )}
                             {realIsSuperAdmin && isItemVisible('superAdmin') && (
                                 <NavItem
                                     icon={Crown}
@@ -448,14 +420,6 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                 isActive={window.location.pathname === '/admin/homework-habit' || currentPage === 'adminHomeworkHabit' as any}
                                 onClick={() => navigate('/admin/homework-habit')}
                             />
-                            {isItemVisible('timetable') && (
-                                <NavItem
-                                    icon={Layout}
-                                    label="Timetable"
-                                    isActive={window.location.pathname === '/admin/timetable' || currentPage === 'adminTimetable' as any}
-                                    onClick={() => navigate('/admin/timetable')}
-                                />
-                            )}
                             {isItemVisible('broadcast') && (
                                 <NavItem
                                     icon={Layout}
@@ -480,106 +444,20 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     onClick={() => onPageChange('readingComprehension')}
                                 />
                             )}
-                            {isItemVisible('legacyDashboard') && (
-                                <NavItem
-                                    icon={Activity}
-                                    label="Legacy Dashboard"
-                                    isActive={currentPage === 'admin'}
-                                    onClick={() => onPageChange('admin')}
-                                />
-                            )}
 
-                            <NavSubHeader label="Creative Studio" />
-                            {isItemVisible('furnitureStudio') && (
-                                <NavItem
-                                    icon={PenTool}
-                                    label="Furniture Studio"
-                                    onClick={onOpenStudio}
-                                />
-                            )}
-                            {isItemVisible('furnitureEditor') && (
-                                <NavItem
-                                    icon={Settings}
-                                    label="Furniture Editor"
-                                    onClick={onOpenEditor}
-                                />
-                            )}
-                            {isItemVisible('assetUploader') && (
-                                <NavItem
-                                    icon={Upload}
-                                    label="Asset Uploader"
-                                    onClick={onOpenUploader}
-                                />
-                            )}
-                            {isItemVisible('multiFormatUpload') && (
-                                <NavItem
-                                    icon={FolderUp}
-                                    label="Multi-format Upload"
-                                    onClick={onOpenAssetUpload}
-                                />
-                            )}
-                            {isItemVisible('spaceDesign') && (
-                                <NavItem
-                                    icon={Building2}
-                                    label="Space Design"
-                                    onClick={onOpenSpaceDesign}
-                                />
-                            )}
-                            {isItemVisible('mapEditor') && (
-                                <NavItem
-                                    icon={Map}
-                                    label="Map Editor"
-                                    onClick={onOpenMapEditor}
-                                />
-                            )}
-                            {isItemVisible('aiIllustrator') && (
-                                <NavItem
-                                    icon={Sparkles}
-                                    label="AI Illustrator"
-                                    isActive={currentPage === 'flowithTest'}
-                                    onClick={() => onPageChange('flowithTest')}
-                                />
-                            )}
-                            {isItemVisible('uiBuilder') && (
-                                <NavItem
-                                    icon={Layout}
-                                    label="UI Builder"
-                                    onClick={() => navigate('/admin/ui-builder')}
-                                />
-                            )}
-                            {isItemVisible('themeDesigner') && (
-                                <NavItem
-                                    icon={Palette}
-                                    label="Theme Designer"
-                                    onClick={onOpenThemeDesigner}
-                                />
-                            )}
                             {isItemVisible('avatarBuilderStudio') && (
-                                <NavItem
-                                    icon={User}
-                                    label="Avatar Builder"
-                                    isActive={currentPage === 'avatarBuilder'}
-                                    onClick={() => onPageChange('avatarBuilder')}
-                                />
-                            )}
-                            {isItemVisible('avatarAssetManager') && (
-                                <NavItem
-                                    icon={Sparkles}
-                                    label="Avatar Assets"
-                                    isActive={currentPage === 'adminAvatarUploader'}
-                                    onClick={() => onPageChange('adminAvatarUploader')}
-                                />
+                                <>
+                                    <NavSubHeader label="Creative Studio" />
+                                    <NavItem
+                                        icon={User}
+                                        label="Avatar Builder"
+                                        isActive={currentPage === 'avatarBuilder'}
+                                        onClick={() => onPageChange('avatarBuilder')}
+                                    />
+                                </>
                             )}
 
                             <NavSubHeader label="Tools & Utilities" />
-                            {isItemVisible('interactiveScannerAdmin') && (
-                                <NavItem
-                                    icon={Camera}
-                                    label="Interactive Scanner"
-                                    isActive={window.location.pathname === '/admin/interactive-scanner'}
-                                    onClick={() => navigate('/admin/interactive-scanner')}
-                                />
-                            )}
                             {isItemVisible('markerGenerator') && (
                                 <NavItem
                                     icon={QrCode}
