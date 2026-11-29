@@ -70,6 +70,7 @@ interface NavItemProps {
     onClick?: () => void;
     badge?: number;
     disabled?: boolean;
+    'data-ui'?: string;
 }
 
 export const NavItem: React.FC<NavItemProps> = ({
@@ -79,11 +80,13 @@ export const NavItem: React.FC<NavItemProps> = ({
     onClick,
     badge,
     disabled = false,
+    'data-ui': dataUi,
 }) => {
     return (
         <button
             onClick={onClick}
             disabled={disabled}
+            data-ui={dataUi}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 group
         ${isActive
                     ? 'bg-gradient-to-r from-pink-100 to-orange-100 text-orange-600 shadow-sm'

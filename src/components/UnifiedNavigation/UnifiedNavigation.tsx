@@ -425,6 +425,15 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                             )}
 
                             <NavSubHeader label="Teaching & Records" />
+                            {isItemVisible('assignmentManagement') && (
+                                <NavItem
+                                    icon={FolderKanban}
+                                    label="Assignment Management"
+                                    isActive={currentPage === 'assignmentManagement'}
+                                    onClick={() => onPageChange('assignmentManagement')}
+                                    data-ui="NAV-ASSIGNMENT-MANAGEMENT"
+                                />
+                            )}
                             {isItemVisible('homeworkRecord') && (
                                 <NavItem
                                     icon={ClipboardList}
@@ -461,14 +470,6 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                     label="Progress Log"
                                     isActive={window.location.pathname === '/admin/progress-log' || currentPage === 'progressLog'}
                                     onClick={() => onPageChange('progressLog')}
-                                />
-                            )}
-                            {isItemVisible('assignmentManagement') && (
-                                <NavItem
-                                    icon={FolderKanban}
-                                    label="Assignments"
-                                    isActive={currentPage === 'assignmentManagement'}
-                                    onClick={() => onPageChange('assignmentManagement')}
                                 />
                             )}
                             {isItemVisible('readingManagement') && (

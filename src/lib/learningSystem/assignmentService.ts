@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { formatClassesLabel, getUserClasses } from '@/lib/users/classMembership';
 import { fetchNotionMicroSkills } from './notionCatalog';
 import type { LearningSystemGradeKey } from './types';
 
@@ -47,8 +48,15 @@ export async function markLearningSystemAssignmentComplete(
 }
 
 export async function fetchStudentsForAssignment(): Promise<
-  { id: string; display_name: string | null; username: string; class: string | null }[]
+  {
+    id: string;
+    display_name: string | null;
+    username: string;
+    classes: string[];
+    class: string | null;
+  }[]
 > {
+  // Use legacy `class` until users.classes[] migration is applied.
   const { data, error } = await supabase
     .from('users')
     .select('id, display_name, username, class, role')
@@ -60,7 +68,8 @@ export async function fetchStudentsForAssignment(): Promise<
       id: u.id,
       display_name: u.display_name,
       username: u.username,
-      class: u.class ?? null,
+      classes: getUserClasses(u),
+      class: u.class ?? formatClassesLabel(u),
     }));
 }
 
