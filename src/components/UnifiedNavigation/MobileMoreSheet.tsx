@@ -2,9 +2,8 @@ import React, { useEffect } from 'react';
 import {
     Home, FileEdit, Mic, Zap, BookOpen, Building2, Tablet, Users, Layers,
     TrendingUp, LayoutGrid, ClipboardList, BookMarked,
-    Shield, PenTool, Upload, Settings, Map, Sparkles, FolderUp,
-    Layout, Palette, Bell, Database, FolderKanban,
-    Smartphone,
+    Shield, Bell, Database, FolderKanban,
+    Smartphone, Settings,
     LogOut, LogIn, User, X,
     LucideIcon,
 } from 'lucide-react';
@@ -37,13 +36,6 @@ interface MobileMoreSheetProps {
     userRole?: string;
     pendingCount?: number;
     onOpenNotifications?: () => void;
-    onOpenStudio?: () => void;
-    onOpenUploader?: () => void;
-    onOpenEditor?: () => void;
-    onOpenSpaceDesign?: () => void;
-    onOpenThemeDesigner?: () => void;
-    onOpenMapEditor?: () => void;
-    onOpenAssetUpload?: () => void;
 }
 
 export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
@@ -58,13 +50,6 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
     userRole,
     pendingCount = 0,
     onOpenNotifications,
-    onOpenStudio,
-    onOpenUploader,
-    onOpenEditor,
-    onOpenSpaceDesign,
-    onOpenThemeDesigner,
-    onOpenMapEditor,
-    onOpenAssetUpload,
 }) => {
     const { isMobileEmulator, setIsMobileEmulator, isUserView, toggleViewMode, user, isStaff } = useAuth();
     const { isItemVisible } = useNavigationSettings();
@@ -139,23 +124,11 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
     // ─── Admin Section ──────────────────────────────────────────
     if (isAdmin && !isUserView) {
         const adminItems: (MoreSheetItem & { id: string })[] = [
-            { id: 'adminUsers', icon: Shield, label: 'Admin Panel', onClick: () => onPageChange('admin'), isActive: currentPage === 'admin' },
+            { id: 'adminUsers', icon: Shield, label: 'Admin Panel', onClick: () => (window.location.href = '/admin/users') },
             { id: 'readingManagement', icon: BookOpen, label: 'Reading Practice Management', onClick: () => onPageChange('readingComprehension'), isActive: currentPage === 'readingComprehension' },
-            { id: 'timetable', icon: Layout, label: 'Timetable Management', onClick: () => (window.location.href = '/admin/timetable') },
             { id: 'homeworkRecord', icon: ClipboardList, label: 'Homework Management', onClick: () => onPageChange('adminHomeworkRecord'), isActive: currentPage === 'adminHomeworkRecord' },
             { id: 'assignmentManagement', icon: FolderKanban, label: 'Assignment Management', onClick: () => onPageChange('assignmentManagement'), isActive: currentPage === 'assignmentManagement' },
-            { id: 'database', icon: Database, label: 'Database', onClick: () => onPageChange('database'), isActive: currentPage === 'database' },
             { id: 'notionDatabaseConfig', icon: Database, label: 'Notion Database IDs', onClick: () => (window.location.href = '/admin/notion-db-config') },
-            { id: 'aiIllustrator', icon: Sparkles, label: 'AI Illustrator', onClick: () => onPageChange('flowithTest'), isActive: currentPage === 'flowithTest' },
-            { id: 'furnitureStudio', icon: PenTool, label: 'Furniture Studio', onClick: () => onOpenStudio?.() },
-            { id: 'assetUploader', icon: Upload, label: 'Asset Uploader', onClick: () => onOpenUploader?.() },
-            { id: 'furnitureEditor', icon: Settings, label: 'Furniture Editor', onClick: () => onOpenEditor?.() },
-            { id: 'spaceDesign', icon: Building2, label: 'Space Design Center', onClick: () => onOpenSpaceDesign?.() },
-            { id: 'mapEditor', icon: Map, label: 'Map Editor', onClick: () => onOpenMapEditor?.() },
-            { id: 'multiFormatUpload', icon: FolderUp, label: 'Multi-format Upload', onClick: () => onOpenAssetUpload?.() },
-            { id: 'uiBuilder', icon: Layout, label: 'UI Builder', onClick: () => (window.location.href = '/admin/ui-builder') },
-            { id: 'themeDesigner', icon: Palette, label: 'Theme Designer', onClick: () => onOpenThemeDesigner?.() },
-            { id: 'adminUsers', icon: Users, label: 'User Management', onClick: () => (window.location.href = '/admin/users') },
             { id: 'notifications', icon: Bell, label: 'Notifications', onClick: () => onOpenNotifications?.(), badge: pendingCount },
         ];
 

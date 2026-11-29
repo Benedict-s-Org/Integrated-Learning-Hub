@@ -4,21 +4,14 @@ import {
   ArrowLeft,
   Users,
   BarChart3,
-  Palette,
   Layout,
-  Map as MapIcon,
-  AlertTriangle,
-  Paintbrush,
   Menu,
   Shield,
-  FolderKanban,
-  LayoutGrid,
   Camera,
   Crown,
   Layers,
   ClipboardList,
 } from "lucide-react";
-import { UnifiedMapEditor } from "./UnifiedMapEditor";
 import { useAuth } from "@/context/AuthContext";
 import { useSuperAdmin } from "@/hooks/useSuperAdmin";
 
@@ -40,7 +33,6 @@ interface NavItem {
 export function AdminLayout({ children, title, icon, hideSidebar, hideHeader }: AdminLayoutProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [showMapEditor, setShowMapEditor] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { isMobileEmulator } = useAuth();
   const { isSuperAdmin } = useSuperAdmin();
@@ -62,11 +54,6 @@ export function AdminLayout({ children, title, icon, hideSidebar, hideHeader }: 
       icon: <BarChart3 className="w-4 h-4" />,
     },
     {
-      path: "/design",
-      label: "Space Design",
-      icon: <Palette className="w-4 h-4" />,
-    },
-    {
       path: "/admin/groups",
       label: "Class Dashboard Management",
       icon: <Layers className="w-4 h-4" />,
@@ -77,39 +64,9 @@ export function AdminLayout({ children, title, icon, hideSidebar, hideHeader }: 
       icon: <ClipboardList size={18} className="w-4 h-4" />,
     },
     {
-      label: "Map Editor",
-      icon: <MapIcon className="w-4 h-4" />,
-      onClick: () => setShowMapEditor(true),
-    },
-    {
-      path: "/admin/ui-builder",
-      label: "UI Builder",
-      icon: <Layout className="w-4 h-4" />,
-    },
-    {
-      path: "/admin/errors",
-      label: "Diagnostic Errors",
-      icon: <AlertTriangle className="w-4 h-4" />,
-    },
-    {
-      path: "/admin/theme",
-      label: "Theme Design",
-      icon: <Paintbrush className="w-4 h-4" />,
-    },
-    {
       path: "/",
       label: "Admin Hub",
       icon: <Shield className="w-4 h-4" />,
-    },
-    {
-      path: "/",
-      label: "Class Dashboard",
-      icon: <LayoutGrid className="w-4 h-4" />,
-    },
-    {
-      path: "/",
-      label: "Assignment Management",
-      icon: <FolderKanban className="w-4 h-4" />,
     },
     {
       path: "/admin/broadcast",
@@ -244,11 +201,6 @@ export function AdminLayout({ children, title, icon, hideSidebar, hideHeader }: 
           {children}
         </div>
       </main>
-
-      <UnifiedMapEditor
-        isOpen={showMapEditor}
-        onClose={() => setShowMapEditor(false)}
-      />
     </div>
   );
 }
