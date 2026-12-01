@@ -140,12 +140,16 @@ describe('composeConceptCheck', () => {
       isoDate: '2026-11-12',
       rng: () => 0,
       questionBank: new Map([
-        ['p2_2627bk11_pronoun_object', [{ sentence: 'They saw I.', error: 'I', corrected: 'me' }]],
+        [
+          'p2_2627bk11_pronoun_object',
+          [{ sentence: 'They saw I.', error: 'I', corrected: 'me', pageId: 'notion-page-abc' }],
+        ],
       ]),
     });
     const item = plan.allQuestions.find((q) => q.skillId === 'p2_2627bk11_pronoun_object');
     expect(item?.sentence).toBe('They saw I.');
     expect(item?.corrected).toBe('me');
+    expect(item?.notionPageId).toBe('notion-page-abc');
   });
 
   it('uses an authored sentence with one wrong word', () => {

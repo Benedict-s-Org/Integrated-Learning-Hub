@@ -139,10 +139,34 @@ export function groupProofreadingBank(
   const bank = new Map<string, ProofreadingPair[]>();
   for (const item of items) {
     const list = bank.get(item.skillId) ?? [];
-    list.push({ sentence: item.sentence, error: item.error, corrected: item.corrected });
+    list.push({
+      sentence: item.sentence,
+      error: item.error,
+      corrected: item.corrected,
+      pageId: item.pageId,
+    });
     bank.set(item.skillId, list);
   }
   return bank;
+}
+
+/** Mark a proofreading Notion page as reported (Select property Report → Yes). */
+export async function reportProofreadingIssue(pageId: string): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('notion-api', {
+    body: {
+      action: 'update-page-properties',
+      pageId,
+      properties: {
+        Report: {
+          select: { name: 'Yes' },
+        },
+      },
+    },
+  });
+  if (error) throw new Error(error.message || 'Could not report this question.');
+  if (data?.error) {
+    throw new Error(typeof data.error === 'string' ? data.error : 'Could not report this question.');
+  }
 }
 
 export async function fetchNotionSrsQuestions(): Promise<LsPracticeQuestion[]> {

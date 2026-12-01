@@ -16,6 +16,8 @@ export interface ProofreadingPair {
   sentence: string;
   error: string;
   corrected: string;
+  /** Notion page id when the pair came from the proofreading database. */
+  pageId?: string;
 }
 
 export interface CurriculumTextSkill {
@@ -34,6 +36,8 @@ export interface LsProofreadingQuestion {
   error: string;
   corrected: string;
   errorWordIndex: number;
+  /** Notion page id for reporting a bad item. Absent for curriculum-fallback sentences. */
+  notionPageId?: string;
 }
 
 export const CONCEPT_CHECK_SET_SIZE = 10;
@@ -226,6 +230,7 @@ export function composeConceptCheck(params: {
       error: pair.error,
       corrected: pair.corrected,
       errorWordIndex,
+      ...(pair.pageId ? { notionPageId: pair.pageId } : {}),
     });
   }
 
