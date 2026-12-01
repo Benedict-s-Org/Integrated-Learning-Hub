@@ -171,14 +171,20 @@ export type RemediationLoopOutcomeLabel = 'pass' | 'fail_continue' | 'fail_inter
 export async function finalizeLearningSystemSet(
   input: FinalizeSetInput
 ): Promise<FinalizeSetResult> {
-  const { error: setErr } = await (supabase as any)
+  const { data: completedRow, error: setErr } = await (supabase as any)
     .from('learning_system_sets')
     .update({
       status: 'completed',
       completed_at: new Date().toISOString(),
     })
-    .eq('id', input.setId);
+    .eq('id', input.setId)
+    .select('id')
+    .maybeSingle();
   if (setErr) throw setErr;
+  // Supabase/PostgREST can return no error when RLS filters the update to 0 rows.
+  if (!completedRow?.id) {
+    throw new Error('Could not mark this set complete. Please try Next again.');
+  }
 
   // Concept check is a one-time map. It does not arm weakness or remediation.
   if (input.mode === 'concept_check') {
