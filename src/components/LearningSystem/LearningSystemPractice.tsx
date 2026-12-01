@@ -2,8 +2,10 @@
 import { ArrowLeft, CheckCircle2, Flag, Loader2, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
+  saveLearningSystemResumeState,
   startLearningSystemSession,
   type BuiltLsSession,
+  type LsResumeState,
 } from '../../lib/learningSystem/sessionService';
 import { recordLearningSystemAttempt } from '../../lib/learningSystem/attemptService';
 import {
@@ -93,8 +95,10 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
   const [reportingId, setReportingId] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<LsProofreadingQuestion | null>(null);
   const [reportConfirmText, setReportConfirmText] = useState('');
+  const [resumedBanner, setResumedBanner] = useState(false);
   const autoStartedRef = React.useRef(false);
   const submittingRef = React.useRef(false);
+  const resumeSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const current: LsSessionQuestion | null = session?.questions[index] ?? null;
   const isRemediation = session?.mode === 'remediation';
@@ -109,6 +113,51 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
     }
     return `${index + 1} / ${session.questions.length}`;
   }, [index, session]);
+
+  const applyBuiltSession = useCallback((built: BuiltLsSession) => {
+    const resume = built.resumeState;
+    setSession(built);
+    setIndex(resume?.index ?? 0);
+    setSelected(resume?.selected ?? null);
+    setCorrection(resume?.correction ?? '');
+    setNotSure(Boolean(resume?.notSure));
+    setPageAnswers(resume?.pageAnswers ?? {});
+    setSavedScores({});
+    setRevealed(Boolean(resume?.revealed));
+    setValidRecorded(Boolean(resume?.revealed && (resume?.results?.length ?? 0) > 0));
+    setResults(resume?.results ?? []);
+    setRemediationOutcome(null);
+    setTips([]);
+    setAssignmentDone(false);
+    setReportedIds({});
+    setReportingId(null);
+    setReportTarget(null);
+    setReportConfirmText('');
+    setStartedAt(Date.now());
+    setResumedBanner(Boolean(built.resumed));
+    setPhase(resume?.revealed ? 'revealed' : 'active');
+  }, []);
+
+  const persistResumeState = useCallback(
+    (next: LsResumeState, immediate = false) => {
+      if (!session?.setId) return;
+      const write = () => {
+        void saveLearningSystemResumeState(session.setId, next).catch((err) => {
+          console.warn('[LearningSystem] Could not save resume state:', err);
+        });
+      };
+      if (resumeSaveTimerRef.current) {
+        clearTimeout(resumeSaveTimerRef.current);
+        resumeSaveTimerRef.current = null;
+      }
+      if (immediate) {
+        write();
+        return;
+      }
+      resumeSaveTimerRef.current = setTimeout(write, 400);
+    },
+    [session?.setId]
+  );
 
   const start = useCallback(async () => {
     if (!user?.id) {
@@ -132,25 +181,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
             'No eligible questions. Mark more skills taught or wait for the question bank.'
         );
       }
-      setSession(built);
-      setIndex(0);
-      setSelected(null);
-      setCorrection('');
-      setNotSure(false);
-      setPageAnswers({});
-      setSavedScores({});
-      setRevealed(false);
-      setValidRecorded(false);
-      setResults([]);
-      setRemediationOutcome(null);
-      setTips([]);
-      setAssignmentDone(false);
-      setReportedIds({});
-      setReportingId(null);
-      setReportTarget(null);
-      setReportConfirmText('');
-      setStartedAt(Date.now());
-      setPhase('active');
+      applyBuiltSession(built);
       if (!built.composition.ok) {
         console.warn('[LearningSystem] Set gaps:', built.composition.gaps);
       }
@@ -159,7 +190,32 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
       setError(err?.message || 'Could not start a Learning System set.');
       setPhase('error');
     }
-  }, [user, gradeKey, assignmentId]);
+  }, [user, gradeKey, assignmentId, applyBuiltSession]);
+
+  useEffect(() => {
+    return () => {
+      if (resumeSaveTimerRef.current) clearTimeout(resumeSaveTimerRef.current);
+    };
+  }, []);
+
+  // Auto-save draft answers / current place while a set is open.
+  useEffect(() => {
+    if (!session || phase === 'summary' || phase === 'loading' || phase === 'ready' || phase === 'error') {
+      return;
+    }
+    persistResumeState(
+      {
+        index,
+        pageAnswers,
+        results,
+        revealed,
+        selected,
+        correction,
+        notSure,
+      },
+      false
+    );
+  }, [session, phase, index, pageAnswers, results, revealed, selected, correction, notSure, persistResumeState]);
 
   const openReportConfirm = useCallback((question: LsProofreadingQuestion) => {
     if (!question.notionPageId) {
@@ -246,20 +302,47 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
         detectionCorrect: scored?.detectionCorrect ?? null,
         correctionCorrect: scored?.correctionCorrect ?? null,
       });
+      const nextResults = countInSummary
+        ? [...results, { questionId: current.id, skillId: current.skillId, correct: isCorrect }]
+        : results;
       if (countInSummary) {
         setValidRecorded(true);
-        setResults((prev) => [
-          ...prev,
-          { questionId: current.id, skillId: current.skillId, correct: isCorrect },
-        ]);
+        setResults(nextResults);
       }
       setRevealed(true);
       setPhase('revealed');
+      persistResumeState(
+        {
+          index,
+          pageAnswers,
+          results: nextResults,
+          revealed: true,
+          selected,
+          correction,
+          notSure,
+        },
+        true
+      );
     } catch (err: any) {
       console.error(err);
       setError(err?.message || 'Could not save attempt.');
     }
-  }, [user, session, current, selected, correction, notSure, validRecorded, revealed, isRemediation, startedAt]);
+  }, [
+    user,
+    session,
+    current,
+    selected,
+    correction,
+    notSure,
+    validRecorded,
+    revealed,
+    isRemediation,
+    startedAt,
+    results,
+    index,
+    pageAnswers,
+    persistResumeState,
+  ]);
 
   const submitConceptPage = useCallback(async () => {
     if (!user?.id || !session || revealed || submittingRef.current) return;
@@ -315,13 +398,25 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
       setResults(pageResults);
       setRevealed(true);
       setPhase('revealed');
+      persistResumeState(
+        {
+          index: 0,
+          pageAnswers,
+          results: pageResults,
+          revealed: true,
+          selected: null,
+          correction: '',
+          notSure: false,
+        },
+        true
+      );
     } catch (err: any) {
       console.error(err);
       setError(err?.message || 'Could not save this set.');
     } finally {
       submittingRef.current = false;
     }
-  }, [user, session, revealed, pageAnswers, startedAt, savedScores]);
+  }, [user, session, revealed, pageAnswers, startedAt, savedScores, persistResumeState]);
 
   const goNext = useCallback(async () => {
     if (!session || !user?.id) return;
@@ -397,15 +492,26 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
         )}
       </div>
 
+      {resumedBanner && session && phase !== 'summary' && (
+        <div className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-900">
+          Continuing where you left off
+          {session.mode === 'concept_check' && session.conceptProgress
+            ? ` · Initial Test set ${session.conceptProgress.setIndex + 1} of ${session.conceptProgress.setCount}`
+            : ''}
+          .
+        </div>
+      )}
+
       {(phase === 'ready' || phase === 'error') && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 md:p-6 space-y-4 shadow-sm">
           <h2 className="text-lg font-bold text-slate-900">
-            {assignmentId ? 'Assigned Learning System set' : 'Start practice'}
+            {assignmentId ? 'Assigned Learning System set' : 'Start or continue practice'}
           </h2>
           <p className="text-sm text-slate-600 leading-relaxed">
-            The first proofreading is one page of 10 sentences. Each sentence is drawn at random
-            from a different micro-skill. Finish that page, then the next set of 10. Regular
-            practice starts after every set is finished. A P.4 class at unit A4 finishes 6 sets.
+            The Initial Test is one page of 10 sentences. Each sentence is drawn at random from a
+            different micro-skill. Finish that page, then the next set of 10. Regular practice
+            starts after every set is finished. A P.4 class at unit A4 finishes 6 sets. Progress
+            saves automatically — refresh or reopen later and you continue from the same place.
             The check does not change your review schedule.
           </p>
           {(isStaff || !derivedGrade) && (
@@ -444,7 +550,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
             onClick={() => void start()}
             className="inline-flex items-center justify-center rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700"
           >
-            Start practice
+            Start or continue
           </button>
         </div>
       )}
@@ -452,7 +558,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
       {phase === 'loading' && (
         <div className="flex items-center gap-2 text-slate-600 py-12 justify-center">
           <Loader2 className="w-5 h-5 animate-spin" />
-          Building eligible set…
+          Loading your Learning System progress…
         </div>
       )}
 
