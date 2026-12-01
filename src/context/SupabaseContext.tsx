@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import {
+  MULTIPLE_LOGIN_MATCHES_MESSAGE,
+  resolveLoginEmail,
+} from '@/lib/auth/resolveLoginEmail';
 
 interface SupabaseContextType {
   session: Session | null;
@@ -73,7 +77,18 @@ export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => subscription.unsubscribe();
   }, []);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (emailOrUsername: string, password: string) => {
+    const resolved = await resolveLoginEmail(emailOrUsername);
+
+    if (resolved.error) {
+      return { error: resolved.error };
+    }
+
+    if (resolved.multipleMatches) {
+      return { error: new Error(MULTIPLE_LOGIN_MATCHES_MESSAGE) };
+    }
+
+    const email = resolved.email ?? emailOrUsername.trim().toLowerCase();
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
