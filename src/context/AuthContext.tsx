@@ -2,6 +2,10 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useCall
 import { AuthContextType, UserProfile } from '../types';
 import { supabase } from '../lib/supabase';
 import { getUserClasses, normalizeClasses } from '@/lib/users/classMembership';
+import {
+  MULTIPLE_LOGIN_MATCHES_MESSAGE,
+  resolveLoginEmail,
+} from '@/lib/auth/resolveLoginEmail';
 import { Session, User } from '@supabase/supabase-js';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -165,8 +169,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [session?.user?.id, session?.access_token]);
 
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (emailOrUsername: string, password: string) => {
     try {
+      const resolved = await resolveLoginEmail(emailOrUsername);
+
+      if (resolved.error) {
+        return { error: resolved.error };
+      }
+
+      if (resolved.multipleMatches) {
+        return { error: new Error(MULTIPLE_LOGIN_MATCHES_MESSAGE) };
+      }
+
+      // No DB match: still attempt auth with the raw input so failures look generic.
+      const email = resolved.email ?? emailOrUsername.trim().toLowerCase();
+
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
