@@ -199,11 +199,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signOut = async () => {
-    await supabase.auth.signOut();
+  const signOut = useCallback(async () => {
+    // Mark intentional sign-out so /login does not bounce back on residual session.
+    sessionStorage.setItem('force_login_view', '1');
     setSessionUser(null);
     setSession(null);
-  };
+    currentUserIdRef.current = null;
+
+    // Prefer local scope; cap wait so a hung global revoke never blocks redirect.
+    try {
+      await Promise.race([
+        supabase.auth.signOut({ scope: 'local' }),
+        new Promise<void>((resolve) => setTimeout(resolve, 500)),
+      ]);
+    } catch {
+      // Ignore — navigation below is mandatory.
+    }
+
+    window.location.replace(`${window.location.origin}/login`);
+  }, []);
 
   const changePassword = async (
     _currentPassword: string | undefined, // Not used in standard update, but kept for signature compatibility
@@ -436,6 +450,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     effectiveUser,
     session,
     loading,
+    profileLoaded,
+    signOut,
     isAdmin,
     isClassStaff,
     isStaff,
