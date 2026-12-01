@@ -466,13 +466,15 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
           await start({ skipResume: true });
           return;
         }
+        setPhase('summary');
       } catch (err: any) {
         console.error(err);
+        // Stay on the revealed page so Next / Finish remains available to retry.
         setError(err?.message || 'Could not finish this set. Please try Next again.');
+        setPhase('revealed');
       } finally {
         advancingRef.current = false;
       }
-      setPhase('summary');
       return;
     }
     setIndex((i) => i + 1);
@@ -1000,6 +1002,11 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
               ))}
             </ul>
           )}
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {error}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -1008,16 +1015,11 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                   session.conceptProgress != null &&
                   session.conceptProgress.setIndex + 1 < session.conceptProgress.setCount;
                 setError(null);
-                if (!moreSets) {
-                  setSession(null);
-                  setPhase('ready');
-                  return;
-                }
                 void (async () => {
                   if (advancingRef.current || !user?.id) return;
                   advancingRef.current = true;
                   try {
-                    // Summary can appear after a failed finalize; complete before advancing.
+                    // Always finalize first so a failed earlier Next cannot leave the set open.
                     await finalizeLearningSystemSet({
                       userId: user.id,
                       setId: session.setId,
@@ -1028,7 +1030,12 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                         correct: r.correct,
                       })),
                     });
-                    await start({ skipResume: true });
+                    if (moreSets) {
+                      await start({ skipResume: true });
+                    } else {
+                      setSession(null);
+                      setPhase('ready');
+                    }
                   } catch (err: any) {
                     console.error(err);
                     setError(err?.message || 'Could not open the next set.');

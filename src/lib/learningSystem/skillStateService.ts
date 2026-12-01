@@ -178,11 +178,23 @@ export async function finalizeLearningSystemSet(
       completed_at: new Date().toISOString(),
     })
     .eq('id', input.setId)
+    .eq('status', 'in_progress')
     .select('id')
     .maybeSingle();
   if (setErr) throw setErr;
-  // Supabase/PostgREST can return no error when RLS filters the update to 0 rows.
+
   if (!completedRow?.id) {
+    const { data: existing, error: readErr } = await (supabase as any)
+      .from('learning_system_sets')
+      .select('id, status')
+      .eq('id', input.setId)
+      .maybeSingle();
+    if (readErr) throw readErr;
+    // Idempotent retry after a successful finalize (summary Next / double-tap).
+    if (existing?.status === 'completed') {
+      return {};
+    }
+    // Supabase/PostgREST can also return no error when RLS filters an update to 0 rows.
     throw new Error('Could not mark this set complete. Please try Next again.');
   }
 
