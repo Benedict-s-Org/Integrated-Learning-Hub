@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, CheckCircle2, Flag, Loader2, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   startLearningSystemSession,
@@ -14,6 +14,7 @@ import {
   fetchTipsForMissedSkills,
   markLearningSystemAssignmentComplete,
 } from '../../lib/learningSystem/assignmentService';
+import { reportProofreadingIssue } from '../../lib/learningSystem/notionCatalog';
 import { parseLearningSystemGradeKey, isLearningSystemGradeKey } from '../../lib/learningSystem/gradeKey';
 import type { LearningSystemGradeKey } from '../../lib/learningSystem/types';
 import type { LsSessionQuestion } from '../../lib/learningSystem/sessionService';
@@ -88,6 +89,10 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
     useState<RemediationLoopOutcomeLabel | null>(null);
   const [tips, setTips] = useState<{ skillId: string; name: string; tip: string }[]>([]);
   const [assignmentDone, setAssignmentDone] = useState(false);
+  const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
+  const [reportingId, setReportingId] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<LsProofreadingQuestion | null>(null);
+  const [reportConfirmText, setReportConfirmText] = useState('');
   const autoStartedRef = React.useRef(false);
   const submittingRef = React.useRef(false);
 
@@ -140,6 +145,10 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
       setRemediationOutcome(null);
       setTips([]);
       setAssignmentDone(false);
+      setReportedIds({});
+      setReportingId(null);
+      setReportTarget(null);
+      setReportConfirmText('');
       setStartedAt(Date.now());
       setPhase('active');
       if (!built.composition.ok) {
@@ -151,6 +160,43 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
       setPhase('error');
     }
   }, [user, gradeKey, assignmentId]);
+
+  const openReportConfirm = useCallback((question: LsProofreadingQuestion) => {
+    if (!question.notionPageId) {
+      setError('This item is not linked to Notion, so it cannot be reported.');
+      return;
+    }
+    if (reportedIds[question.id] || reportingId === question.id) return;
+    setReportTarget(question);
+    setReportConfirmText('');
+    setError(null);
+  }, [reportedIds, reportingId]);
+
+  const closeReportConfirm = useCallback(() => {
+    if (reportingId) return;
+    setReportTarget(null);
+    setReportConfirmText('');
+  }, [reportingId]);
+
+  const confirmReportQuestion = useCallback(async () => {
+    const question = reportTarget;
+    if (!question?.notionPageId) return;
+    if (reportConfirmText.trim().toUpperCase() !== 'Y') return;
+    if (reportedIds[question.id] || reportingId === question.id) return;
+    setReportingId(question.id);
+    setError(null);
+    try {
+      await reportProofreadingIssue(question.notionPageId);
+      setReportedIds((prev) => ({ ...prev, [question.id]: true }));
+      setReportTarget(null);
+      setReportConfirmText('');
+    } catch (err: any) {
+      console.error(err);
+      setError(err?.message || 'Could not report this question.');
+    } finally {
+      setReportingId(null);
+    }
+  }, [reportTarget, reportConfirmText, reportedIds, reportingId]);
 
   useEffect(() => {
     if (!autoStart || autoStartedRef.current) return;
@@ -426,6 +472,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                   <th className="border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">Sentence</th>
                   <th className="border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 w-64">Your answer</th>
                   <th className="border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 w-40">Correct answer</th>
+                  <th className="border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 w-28 text-center">Report</th>
                 </tr>
               </thead>
               <tbody>
@@ -545,6 +592,32 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                           <span className="italic text-slate-400">Hidden</span>
                         )}
                       </td>
+                      <td className="border border-slate-300 px-3 py-3 text-center">
+                        {question.notionPageId ? (
+                          <button
+                            type="button"
+                            data-ui="BTN-QUESTION-REPORT"
+                            title="Report a problem with this question"
+                            aria-label="Report a problem with this question"
+                            disabled={!!reportedIds[question.id] || reportingId === question.id}
+                            onClick={() => openReportConfirm(question)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs font-semibold ${
+                              reportedIds[question.id]
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                                : 'border-red-600 bg-red-600 text-white hover:bg-red-700 hover:border-red-700'
+                            }`}
+                          >
+                            {reportingId === question.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Flag className="h-3.5 w-3.5" />
+                            )}
+                            {reportedIds[question.id] ? 'Reported' : 'Report'}
+                          </button>
+                        ) : (
+                          <span className="text-xs italic text-slate-400">—</span>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
@@ -649,6 +722,28 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                     }`}
                   >
                     不知道
+                  </button>
+                )}
+                {current.notionPageId && (
+                  <button
+                    type="button"
+                    data-ui="BTN-QUESTION-REPORT"
+                    title="Report a problem with this question"
+                    aria-label="Report a problem with this question"
+                    disabled={!!reportedIds[current.id] || reportingId === current.id}
+                    onClick={() => openReportConfirm(current)}
+                    className={`mb-0.5 inline-flex items-center gap-1 rounded-md border px-3 py-2 text-sm font-semibold ${
+                      reportedIds[current.id]
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : 'border-red-600 bg-red-600 text-white hover:bg-red-700 hover:border-red-700'
+                    }`}
+                  >
+                    {reportingId === current.id ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Flag className="h-4 w-4" />
+                    )}
+                    {reportedIds[current.id] ? 'Reported' : 'Report'}
                   </button>
                 )}
               </div>
@@ -814,6 +909,75 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
             >
               Back to hub
             </button>
+          </div>
+        </div>
+      )}
+
+      {reportTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="presentation"
+          onClick={closeReportConfirm}
+        >
+          <div
+            data-ui="MODAL-QUESTION-REPORT"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-question-title"
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl space-y-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="report-question-title" className="text-lg font-semibold text-slate-900">
+              Report this question?
+            </h3>
+            <p className="text-sm text-slate-600">
+              Only report if the sentence or answer is wrong. Type <span className="font-bold text-slate-900">Y</span> below to confirm.
+            </p>
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800 leading-relaxed">
+              {reportTarget.sentence}
+            </p>
+            <label className="block space-y-1 text-sm">
+              <span className="font-semibold text-slate-700">Type Y to confirm</span>
+              <input
+                data-ui="FIELD-QUESTION-REPORT-CONFIRM"
+                type="text"
+                value={reportConfirmText}
+                onChange={(event) => setReportConfirmText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void confirmReportQuestion();
+                }}
+                autoFocus
+                placeholder="Y"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                disabled={reportingId === reportTarget.id}
+              />
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                data-ui="BTN-CLOSE"
+                onClick={closeReportConfirm}
+                disabled={reportingId === reportTarget.id}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-ui="BTN-QUESTION-REPORT-CONFIRM"
+                onClick={() => void confirmReportQuestion()}
+                disabled={
+                  reportConfirmText.trim().toUpperCase() !== 'Y' ||
+                  reportingId === reportTarget.id
+                }
+                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {reportingId === reportTarget.id && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Confirm report
+              </button>
+            </div>
           </div>
         </div>
       )}
