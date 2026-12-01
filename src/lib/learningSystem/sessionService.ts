@@ -32,6 +32,32 @@ import type { LearningSystemGradeKey } from './types';
 
 export type LsSessionQuestion = LsPracticeQuestion | LsProofreadingQuestion;
 
+/** Draft proofreading answers kept while a concept-check page is still open. */
+export interface LsProofPageAnswerDraft {
+  wordIndex: number | null;
+  correction: string;
+  notSure: boolean;
+}
+
+/** UI progress inside one in_progress set (saved so refresh can continue). */
+export interface LsResumeState {
+  index?: number;
+  pageAnswers?: Record<string, LsProofPageAnswerDraft>;
+  results?: { questionId: string; skillId: string; correct: boolean }[];
+  revealed?: boolean;
+  selected?: number | null;
+  correction?: string;
+  notSure?: boolean;
+}
+
+interface LsQuestionSnapshot {
+  version: 1;
+  questions: LsSessionQuestion[];
+  conceptProgress?: { setIndex: number; setCount: number };
+  gaps?: string[];
+  ok?: boolean;
+}
+
 export interface BuiltLsSession {
   setId: string;
   mode: LsSetMode;
@@ -41,6 +67,10 @@ export interface BuiltLsSession {
   questions: LsSessionQuestion[];
   /** Present while the first-visit proofreading sets are still running. */
   conceptProgress?: { setIndex: number; setCount: number };
+  /** True when this session was restored from an in_progress database row. */
+  resumed?: boolean;
+  /** Restored UI progress for the Practice screen. */
+  resumeState?: LsResumeState;
 }
 
 /** Completed practice sets. The first-visit concept check does not count. */
@@ -64,6 +94,231 @@ export async function countCompletedConceptChecks(userId: string): Promise<numbe
     .eq('mode', 'concept_check');
   if (error) throw error;
   return count ?? 0;
+}
+
+function buildQuestionSnapshot(params: {
+  questions: LsSessionQuestion[];
+  conceptProgress?: { setIndex: number; setCount: number };
+  gaps?: string[];
+  ok?: boolean;
+}): LsQuestionSnapshot {
+  return {
+    version: 1,
+    questions: params.questions,
+    conceptProgress: params.conceptProgress,
+    gaps: params.gaps,
+    ok: params.ok,
+  };
+}
+
+function parseQuestionSnapshot(raw: unknown): LsQuestionSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const snap = raw as Partial<LsQuestionSnapshot>;
+  if (!Array.isArray(snap.questions) || snap.questions.length === 0) return null;
+  return {
+    version: 1,
+    questions: snap.questions as LsSessionQuestion[],
+    conceptProgress: snap.conceptProgress,
+    gaps: Array.isArray(snap.gaps) ? snap.gaps : [],
+    ok: snap.ok !== false,
+  };
+}
+
+function parseResumeState(raw: unknown): LsResumeState {
+  if (!raw || typeof raw !== 'object') return {};
+  return raw as LsResumeState;
+}
+
+async function abandonInProgressSets(params: {
+  userId: string;
+  assignmentId?: string | null;
+  exceptSetId?: string | null;
+}): Promise<void> {
+  let query = (supabase as any)
+    .from('learning_system_sets')
+    .update({ status: 'abandoned' })
+    .eq('user_id', params.userId)
+    .eq('status', 'in_progress');
+
+  if (params.assignmentId) {
+    query = query.eq('assignment_id', params.assignmentId);
+  } else {
+    query = query.is('assignment_id', null);
+  }
+  if (params.exceptSetId) {
+    query = query.neq('id', params.exceptSetId);
+  }
+
+  const { error } = await query;
+  if (error) throw error;
+}
+
+async function loadSetAttemptResults(
+  setId: string,
+  questions: LsSessionQuestion[]
+): Promise<{ questionId: string; skillId: string; correct: boolean }[]> {
+  const { data, error } = await (supabase as any)
+    .from('learning_system_attempts')
+    .select('skill_id, is_correct, metadata, answered_at')
+    .eq('set_id', setId)
+    .order('answered_at', { ascending: true });
+  if (error) throw error;
+
+  const byQuestion = new Map<string, { skillId: string; correct: boolean }>();
+  for (const row of (data || []) as Array<{
+    skill_id: string | null;
+    is_correct: boolean | null;
+    metadata: { question_id?: string } | null;
+  }>) {
+    const questionId =
+      row.metadata?.question_id ||
+      questions.find((q) => q.skillId === row.skill_id && !byQuestion.has(q.id))?.id;
+    if (!questionId || row.is_correct == null) continue;
+    if (byQuestion.has(questionId)) continue;
+    byQuestion.set(questionId, {
+      skillId: row.skill_id || questions.find((q) => q.id === questionId)?.skillId || '',
+      correct: Boolean(row.is_correct),
+    });
+  }
+
+  return questions
+    .filter((q) => byQuestion.has(q.id))
+    .map((q) => {
+      const hit = byQuestion.get(q.id)!;
+      return { questionId: q.id, skillId: hit.skillId || q.skillId, correct: hit.correct };
+    });
+}
+
+function mergeResumeState(params: {
+  mode: LsSetMode;
+  questions: LsSessionQuestion[];
+  stored: LsResumeState;
+  attemptResults: { questionId: string; skillId: string; correct: boolean }[];
+}): LsResumeState {
+  const results =
+    params.stored.results && params.stored.results.length > 0
+      ? params.stored.results
+      : params.attemptResults;
+  const answered = new Set(results.map((r) => r.questionId));
+  const allAnswered =
+    params.questions.length > 0 && params.questions.every((q) => answered.has(q.id));
+
+  if (params.mode === 'concept_check') {
+    return {
+      index: 0,
+      pageAnswers: params.stored.pageAnswers ?? {},
+      results,
+      revealed: Boolean(params.stored.revealed) || allAnswered,
+      selected: null,
+      correction: '',
+      notSure: false,
+    };
+  }
+
+  let index = typeof params.stored.index === 'number' ? params.stored.index : -1;
+  // If the student left before revealing an answer, jump to the first unanswered item.
+  if (!params.stored.revealed) {
+    const firstOpen = params.questions.findIndex((q) => !answered.has(q.id));
+    if (firstOpen >= 0) index = firstOpen;
+  }
+  if (index < 0) index = Math.max(0, params.questions.length - 1);
+
+  const currentAnswered = answered.has(params.questions[index]?.id);
+  return {
+    index,
+    pageAnswers: params.stored.pageAnswers ?? {},
+    results,
+    revealed: Boolean(params.stored.revealed) || (allAnswered && currentAnswered),
+    selected: params.stored.selected ?? null,
+    correction: params.stored.correction ?? '',
+    notSure: Boolean(params.stored.notSure),
+  };
+}
+
+async function tryResumeActiveSession(params: {
+  userId: string;
+  assignmentId?: string | null;
+  gradeKey: LearningSystemGradeKey;
+}): Promise<BuiltLsSession | null> {
+  let query = (supabase as any)
+    .from('learning_system_sets')
+    .select(
+      'id, mode, target_skill_id, grade_key, question_snapshot, resume_state, started_at'
+    )
+    .eq('user_id', params.userId)
+    .eq('status', 'in_progress')
+    .order('started_at', { ascending: false })
+    .limit(1);
+
+  if (params.assignmentId) {
+    query = query.eq('assignment_id', params.assignmentId);
+  } else {
+    query = query.is('assignment_id', null);
+  }
+
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+
+  const snapshot = parseQuestionSnapshot(data.question_snapshot);
+  if (!snapshot) {
+    // Legacy rows created before snapshots cannot be rebuilt safely.
+    await abandonInProgressSets({
+      userId: params.userId,
+      assignmentId: params.assignmentId ?? null,
+    });
+    return null;
+  }
+
+  const mode = data.mode as LsSetMode;
+  const gradeKey = (data.grade_key as LearningSystemGradeKey) || params.gradeKey;
+  const attemptResults = await loadSetAttemptResults(data.id as string, snapshot.questions);
+  const resumeState = mergeResumeState({
+    mode,
+    questions: snapshot.questions,
+    stored: parseResumeState(data.resume_state),
+    attemptResults,
+  });
+
+  await abandonInProgressSets({
+    userId: params.userId,
+    assignmentId: params.assignmentId ?? null,
+    exceptSetId: data.id as string,
+  });
+
+  return {
+    setId: data.id as string,
+    mode,
+    targetSkillId: (data.target_skill_id as string | null) ?? null,
+    gradeKey,
+    composition: {
+      mode,
+      questions: snapshot.questions.map((q) => ({
+        id: q.id,
+        skillId: q.skillId,
+        yearLevel: q.yearLevel,
+      })),
+      gaps: snapshot.gaps ?? [],
+      ok: snapshot.ok !== false,
+    },
+    questions: snapshot.questions,
+    conceptProgress: snapshot.conceptProgress,
+    resumed: true,
+    resumeState,
+  };
+}
+
+/** Persist mid-set UI progress so refresh can continue from the same place. */
+export async function saveLearningSystemResumeState(
+  setId: string,
+  resumeState: LsResumeState
+): Promise<void> {
+  const { error } = await (supabase as any)
+    .from('learning_system_sets')
+    .update({ resume_state: resumeState })
+    .eq('id', setId)
+    .eq('status', 'in_progress');
+  if (error) throw error;
 }
 
 export interface SkillStateFlagsRow {
@@ -186,6 +441,18 @@ export async function startLearningSystemSession(params: {
     throw new Error(`Unsupported grade key: ${gradeKey}`);
   }
 
+  const resumed = await tryResumeActiveSession({
+    userId: params.userId,
+    assignmentId: params.assignmentId ?? null,
+    gradeKey,
+  });
+  if (resumed) return resumed;
+
+  await abandonInProgressSets({
+    userId: params.userId,
+    assignmentId: params.assignmentId ?? null,
+  });
+
   if (!params.assignmentId) {
     const conceptChecksDone = await countCompletedConceptChecks(params.userId);
     const [curriculumSkills, proofreadingItems] = await Promise.all([
@@ -208,6 +475,14 @@ export async function startLearningSystemSession(params: {
             'No proofreading items are available for the units taught so far.'
         );
       }
+      const compositionOk = plan.gaps.length === 0 && plan.questions.length > 0;
+      const conceptProgress = { setIndex: plan.setIndex, setCount: plan.setCount };
+      const snapshot = buildQuestionSnapshot({
+        questions: plan.questions,
+        conceptProgress,
+        gaps: plan.gaps,
+        ok: compositionOk,
+      });
       const { data: setRow, error: setError } = await (supabase as any)
         .from('learning_system_sets')
         .insert({
@@ -218,6 +493,8 @@ export async function startLearningSystemSession(params: {
           question_count: plan.questions.length,
           status: 'in_progress',
           assignment_id: null,
+          question_snapshot: snapshot,
+          resume_state: { index: 0, pageAnswers: {}, results: [], revealed: false },
         })
         .select('id')
         .single();
@@ -235,10 +512,10 @@ export async function startLearningSystemSession(params: {
             yearLevel: q.yearLevel,
           })),
           gaps: plan.gaps,
-          ok: plan.gaps.length === 0 && plan.questions.length > 0,
+          ok: compositionOk,
         },
         questions: plan.questions,
-        conceptProgress: { setIndex: plan.setIndex, setCount: plan.setCount },
+        conceptProgress,
       };
     }
   }
@@ -309,6 +586,12 @@ export async function startLearningSystemSession(params: {
     .map((c) => byId.get(c.id))
     .filter((q): q is LsPracticeQuestion => Boolean(q));
 
+  const snapshot = buildQuestionSnapshot({
+    questions,
+    gaps: composition.gaps,
+    ok: composition.ok,
+  });
+
   const { data: setRow, error: setError } = await (supabase as any)
     .from('learning_system_sets')
     .insert({
@@ -319,6 +602,8 @@ export async function startLearningSystemSession(params: {
       question_count: questions.length,
       status: 'in_progress',
       assignment_id: params.assignmentId ?? null,
+      question_snapshot: snapshot,
+      resume_state: { index: 0, results: [], revealed: false },
     })
     .select('id')
     .single();
