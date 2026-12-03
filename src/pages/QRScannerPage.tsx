@@ -321,7 +321,7 @@ export function QRScannerPage() {
         if (hasSubs) {
             setPendingSubOptions({ reward: item, selected: [] });
         } else {
-            handleAward(item.coins, item.title, item.coins > 0 ? 'reward' : 'consequence');
+            handleAward(item.coins, item.title, item.type);
         }
     };
 
@@ -398,7 +398,7 @@ export function QRScannerPage() {
                     onClose={() => setPendingSubOptions(null)}
                     onSubmit={(selectedItems) => {
                         const reason = `${pendingSubOptions.reward.title}: ${selectedItems.join(', ')}`;
-                        handleAward(pendingSubOptions.reward.coins, reason, pendingSubOptions.reward.coins > 0 ? 'reward' : 'consequence');
+                        handleAward(pendingSubOptions.reward.coins, reason, pendingSubOptions.reward.type);
                         setPendingSubOptions(null);
                     }}
                     isDark={true}

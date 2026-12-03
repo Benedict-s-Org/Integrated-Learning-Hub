@@ -33,7 +33,8 @@ async function checkLog() {
     const { count: filteredCount, error: filteredError } = await supabase
         .from('student_records')
         .select('*', { count: 'exact', head: true })
-        .or('coin_amount.neq.0,message.ilike.%Toilet/Break%,assigned_at.is.not.null');
+        .or('is_deleted.is.null,is_deleted.eq.false')
+        .or('is_internal.is.null,is_internal.eq.false');
     
     console.log(`Records matching ProgressLog filter: ${filteredCount}`);
 

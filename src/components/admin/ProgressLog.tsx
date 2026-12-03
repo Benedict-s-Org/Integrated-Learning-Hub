@@ -195,6 +195,9 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
         setIsLoading(true);
         setError(null);
         try {
+            // Show all coin amounts (including 0 behavior logs). Only hide soft-deleted /
+            // internal system rows so Progress Log stays free of junk without dropping
+            // legitimate zero-coin rewards/consequences.
             const { data, error } = await supabase
                 .from('student_records')
                 .select(`
@@ -205,7 +208,8 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                     )
                 `)
                 .eq('is_reverted', activeTab === 'reverted')
-                .or('coin_amount.neq.0,message.ilike.%Toilet/Break%,assigned_at.not.is.null')
+                .or('is_deleted.is.null,is_deleted.eq.false')
+                .or('is_internal.is.null,is_internal.eq.false')
                 .order(activeTab === 'active' ? 'created_at' : 'reverted_at', { ascending: false })
                 .limit(100);
 

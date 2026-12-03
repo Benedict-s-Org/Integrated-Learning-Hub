@@ -126,7 +126,7 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
         if (hasSubs) {
             setPendingSubOptions({ reward: item, selected: [] });
         } else {
-            handleAwardCoins(item.coins, item.title);
+            handleAwardCoins(item.coins, item.title, item.type);
         }
     };
 
@@ -152,7 +152,11 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
         }
     };
 
-    const handleAwardCoins = async (amount: number, reason: string) => {
+    const handleAwardCoins = async (
+        amount: number,
+        reason: string,
+        kind?: 'reward' | 'consequence' | 'neutral'
+    ) => {
         if (isSubmitting) return;
 
         // Confirmation for Absent
@@ -170,11 +174,14 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
                 const result = await coinService.deductToiletCoins(student.id);
                 if (!result.success) throw result.error;
             } else {
+                const resolvedType =
+                    kind ??
+                    (amount < 0 ? 'consequence' : amount > 0 ? 'reward' : 'neutral');
                 const result = await coinService.awardCoins({
                     userId: student.id,
                     amount: amount,
                     reason: reason,
-                    type: amount >= 0 ? 'reward' : 'consequence',
+                    type: resolvedType,
                     adminId: user?.id
                 });
                 if (!result.success) throw result.error;
@@ -215,7 +222,11 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
                     onClose={() => setPendingSubOptions(null)}
                     onSubmit={(selectedItems) => {
                         const reason = `${pendingSubOptions.reward.title}: ${selectedItems.join(', ')}`;
-                        handleAwardCoins(pendingSubOptions.reward.coins, reason);
+                        handleAwardCoins(
+                            pendingSubOptions.reward.coins,
+                            reason,
+                            pendingSubOptions.reward.type
+                        );
                         setPendingSubOptions(null);
                     }}
                 />
@@ -356,7 +367,7 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
                                                     if (Object.keys(effectiveSubs).length > 0) {
                                                         setPendingSubOptions({ reward: { ...item, coins: amount }, selected: [] });
                                                     } else {
-                                                        handleAwardCoins(amount, item.title);
+                                                        handleAwardCoins(amount, item.title, item.type);
                                                     }
                                                 }}
                                                 className="p-1 bg-orange-500 text-white rounded-md hover:bg-orange-600 transition-colors"
@@ -425,7 +436,7 @@ export function StudentOverview({ student, onUpdateCoins, onSuccess }: StudentOv
                                                     if (Object.keys(effectiveSubs).length > 0) {
                                                         setPendingSubOptions({ reward: { ...item, coins: amount }, selected: [] });
                                                     } else {
-                                                        handleAwardCoins(amount, item.title);
+                                                        handleAwardCoins(amount, item.title, item.type);
                                                     }
                                                 }}
                                                 className="p-1 bg-red-500 text-white rounded-md hover:bg-red-600 transition-colors"

@@ -862,15 +862,23 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
     }
   };
 
-  const handleAwardCoins = async (ids: string[], amount: number, reason: string) => {
+  const handleAwardCoins = async (
+    ids: string[],
+    amount: number,
+    reason: string,
+    kind?: 'reward' | 'consequence' | 'neutral'
+  ) => {
     try {
       const batchId = crypto.randomUUID();
+      const resolvedType =
+        kind ??
+        (amount < 0 ? 'consequence' : amount > 0 ? 'reward' : 'neutral');
       for (const userId of ids) {
         const result = await coinService.awardCoins({
           userId,
           amount,
           reason,
-          type: amount >= 0 ? 'reward' : 'consequence',
+          type: resolvedType,
           adminId: forcedAdminId || currentUser?.id,
           batchId: batchId
         });
@@ -1715,7 +1723,7 @@ export function AdminUsersPage({ isEmbedded = false, forcedAdminId }: AdminUsers
         onClose={() => setShowAwardModal(false)}
         selectedCount={selectedForAward.length}
         selectedStudentIds={selectedForAward}
-        onAward={(amount, reason) => handleAwardCoins(selectedForAward, amount, reason)}
+        onAward={(amount, reason, kind) => handleAwardCoins(selectedForAward, amount, reason, kind)}
       />
 
       {

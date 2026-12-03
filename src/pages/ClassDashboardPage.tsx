@@ -606,7 +606,7 @@ export function ClassDashboardPage() {
         userId: string;
         amount: number;
         reason: string;
-        type: 'reward' | 'consequence';
+        type: 'reward' | 'consequence' | 'neutral';
         batchId?: string;
         skipDailyCount?: boolean;
     }) => {
@@ -1013,7 +1013,7 @@ export function ClassDashboardPage() {
                     userId: award.userId,
                     amount: award.amount,
                     reason: award.reason || REWARD_REASONS.DICTATION_BONUS,
-                    type: award.amount < 0 ? 'consequence' : award.amount > 0 ? 'reward' : 'consequence',
+                    type: award.amount < 0 ? 'consequence' : award.amount > 0 ? 'reward' : 'neutral',
                     batchId: batchId
                 });
                 if (!result.success) console.error(`Failed to award bonus to ${award.userId}:`, result.error);

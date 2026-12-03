@@ -22,12 +22,12 @@ export const coinService = {
         userId: string;
         amount: number;
         reason: string;
-        type: 'reward' | 'consequence';
+        type: 'reward' | 'consequence' | 'neutral';
         adminId?: string;
         batchId?: string;
         skipDailyCount?: boolean;
     }): Promise<AwardResult> {
-        const { userId, amount, reason, adminId, batchId, skipDailyCount } = params;
+        const { userId, amount, reason, type, adminId, batchId, skipDailyCount } = params;
 
         if (!userId) {
             return { success: false, error: 'User ID is required' };
@@ -38,6 +38,17 @@ export const coinService = {
             this._lastBatchId = batchId;
         }
 
+        // Pass catalog/button kind so amount === 0 does not fall through to RPC's
+        // amount-only inference (which previously forced negative).
+        const kind: 'reward' | 'consequence' | 'neutral' =
+            type === 'reward' || type === 'consequence' || type === 'neutral'
+                ? type
+                : amount < 0
+                    ? 'consequence'
+                    : amount > 0
+                        ? 'reward'
+                        : 'neutral';
+
         try {
             // Updated to only call RPC as the RPC now handles student_records logging
             const { error: rpcError } = await supabase.rpc('increment_room_coins' as any, {
@@ -46,13 +57,14 @@ export const coinService = {
                 log_reason: reason,
                 log_admin_id: adminId,
                 p_batch_id: batchId,
-                p_skip_daily_count: skipDailyCount
+                p_skip_daily_count: skipDailyCount,
+                p_kind: kind
             });
 
             if (rpcError) {
                 console.error('RPC Error awarding coins:', {
                     error: rpcError,
-                    params: { userId, amount, reason, adminId, batchId, skipDailyCount }
+                    params: { userId, amount, reason, type: kind, adminId, batchId, skipDailyCount }
                 });
                 return { success: false, error: rpcError };
             }
