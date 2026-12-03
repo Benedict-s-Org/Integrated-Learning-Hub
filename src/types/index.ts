@@ -26,12 +26,14 @@ export interface Word {
 }
 
 export interface MemorizationState {
+  id?: string;
   title?: string;
   originalText: string;
   words: Word[];
   selectedWordIndices: number[];
   hiddenWords: Set<number>;
   practiceMode?: PracticeMode;
+  assignmentId?: string;
 }
 
 export type SavedContentUpdatePayload = {
@@ -320,6 +322,8 @@ export interface AssignedMemorizationContent {
   completed: boolean;
   completed_at?: string;
   assigned_by_username: string;
+  /** Single mode or comma-separated list, e.g. "memorization,shuffledGame,dictation". */
+  practice_mode?: string;
 }
 
 export interface ProofreadingPractice {

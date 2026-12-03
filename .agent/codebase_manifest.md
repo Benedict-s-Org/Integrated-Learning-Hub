@@ -204,6 +204,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
   - **Multi-mode Save**: `WordSelection.tsx` keeps Classic / Game / Dictation as preview buttons; admins pick modes via checkboxes (`FORM-SAVE-MODES`) and save once with `BTN-SAVE-PRACTICE`, creating one saved content row per selected mode.
   - **Game Shuffle Ranges**: `ShuffledGameView.tsx` shuffles within sentence (`.?!`) or line ranges — never the whole paragraph. Drag is limited to the same range. Level comes from `reading_rearranging_level` (1 = sentence/line, 2 = line/paragraph).
   - **Multi-mode Practice Item**: One saved practice stores selected modes in `practice_mode` as a comma-separated list (`memorization,shuffledGame,dictation`). `SavedContent.tsx` shows one card with only the selected mode entry buttons; legacy duplicate rows with the same title/text/indices are grouped into one card.
+  - **Student Assignment Modes**: `AssignedMemorizations.tsx` and `UnifiedAssignments.tsx` reuse `MemorizationModeButtons` so students can open Classic / Game / Dictation from the same assigned item (not only Classic).
   - **Public Links**: Can generate `public_id` which allow accessing the text without logging in. Uses `appState = { page: 'publicPractice' }` inside `App.tsx` to handle these.
 
 ### Coin Service (L95-L99)

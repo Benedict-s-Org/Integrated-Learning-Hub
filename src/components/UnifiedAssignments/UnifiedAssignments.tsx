@@ -17,6 +17,10 @@ import {
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { processText } from '../../utils/textProcessor';
+import type { PracticeMode } from '../../types';
+import MemorizationModeButtons, {
+  modesFromPracticeMode,
+} from '../MemorizationModeButtons/MemorizationModeButtons';
 
 
 interface UnifiedAssignment {
@@ -190,29 +194,37 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+  const handleMemorizationMode = (assignment: UnifiedAssignment, practiceMode: PracticeMode) => {
+    const originalText = assignment.content_data?.original_text || '';
+    const selectedIndices: number[] = Array.isArray(assignment.content_data?.selected_word_indices)
+      ? assignment.content_data.selected_word_indices
+      : JSON.parse(assignment.content_data?.selected_word_indices || '[]');
+
+    const processedWords = processText(originalText);
+    const wordsWithSelection = processedWords.map((w) => ({
+      ...w,
+      isMemorized: selectedIndices.includes(w.index),
+    }));
+
+    onLoadMemorization({
+      id: assignment.content_data?.content_id,
+      originalText,
+      selectedWordIndices: selectedIndices,
+      words: wordsWithSelection,
+      title: assignment.title,
+      assignmentId: assignment.assignment_id,
+      practiceMode,
+    });
+  };
+
   const handleAssignmentClick = (assignment: UnifiedAssignment) => {
     if (assignment.assignment_type === 'memorization') {
-      const originalText = assignment.content_data?.original_text || '';
-      const selectedIndices: number[] = Array.isArray(assignment.content_data?.selected_word_indices)
-        ? assignment.content_data.selected_word_indices
-        : JSON.parse(assignment.content_data?.selected_word_indices || '[]');
-
-      const processedWords = processText(originalText);
-      const wordsWithSelection = processedWords.map((w) => ({
-        ...w,
-        isMemorized: selectedIndices.includes(w.index),
-      }));
-
-      const memorizationState = {
-        id: assignment.content_data?.content_id,
-        originalText,
-        selectedWordIndices: selectedIndices,
-        words: wordsWithSelection,
-        title: assignment.title,
-        assignmentId: assignment.assignment_id,
-        practiceMode: String(assignment.content_data?.practice_mode || 'memorization').split(',')[0].trim() || 'memorization',
-      };
-      onLoadMemorization(memorizationState);
+      const modes = modesFromPracticeMode(assignment.content_data?.practice_mode);
+      // Multi-mode rows require an explicit Classic / Game / Dictation click.
+      if (modes.length === 1) {
+        handleMemorizationMode(assignment, modes[0]);
+      }
+      return;
     } else if (assignment.assignment_type === 'spelling') {
       const spellingPractice = {
         id: assignment.content_data.practice_id,
@@ -451,6 +463,13 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
                               </div>
                             )}
                           </div>
+
+                          {assignment.assignment_type === 'memorization' && (
+                            <MemorizationModeButtons
+                              practiceMode={assignment.content_data?.practice_mode}
+                              onSelect={(mode) => handleMemorizationMode(assignment, mode)}
+                            />
+                          )}
                         </div>
                       </div>
 
