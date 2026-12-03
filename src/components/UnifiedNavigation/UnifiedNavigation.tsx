@@ -215,7 +215,7 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                 onClick={() => onPageChange('wordSnake')}
                             />
                         )}
-                        {user && (user.can_access_learning_hub || user.role === 'admin') && isItemVisible('learningHub') && (
+                        {user && (user.can_access_learning_hub || isAdmin) && isItemVisible('learningHub') && (
                             <NavItem
                                 icon={Building2}
                                 label="My Learning Community"
@@ -264,13 +264,13 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                             {isItemVisible('progress') && (
                                 <NavItem
                                     icon={TrendingUp}
-                                    label={user.role === 'admin' ? 'User Analytics' : 'Progress'}
+                                    label={isAdmin ? 'User Analytics' : 'Progress'}
                                     isActive={currentPage === 'progress'}
                                     onClick={() => onPageChange('progress')}
                                 />
                             )}
 
-                            {(isUserView || user.role !== 'admin') && isItemVisible('assignments') && (
+                            {!isAdmin && isItemVisible('assignments') && (
                                 <NavItem
                                     icon={ClipboardList}
                                     label="Assignments"

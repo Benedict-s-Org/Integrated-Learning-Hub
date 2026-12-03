@@ -33,7 +33,7 @@ const modesForContent = (content: SavedContentType): PracticeMode[] =>
 
 const SavedContent: React.FC<SavedContentProps> = ({ onLoadContent, onCreateNew, onEditContent }) => {
   const { savedContents, updateSavedContentTitle, deleteSavedContent, publishSavedContent, saveLimit, currentSaveCount } = useAppContext();
-  const { user } = useAuth();
+  const { isAdmin } = useAuth();
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
@@ -277,14 +277,16 @@ const SavedContent: React.FC<SavedContentProps> = ({ onLoadContent, onCreateNew,
                             >
                               {content.title}
                             </h3>
-                            <button
-                              onClick={() => handleStartEdit(content)}
-                              className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                              title="Edit title"
-                              aria-label="Edit title"
-                            >
-                              <Edit2 size={16} />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={() => handleStartEdit(content)}
+                                className="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                                title="Edit title"
+                                aria-label="Edit title"
+                              >
+                                <Edit2 size={16} />
+                              </button>
+                            )}
                             {group.modes.map(mode => modeBadge(mode))}
                           </div>
                         )}
@@ -343,17 +345,17 @@ const SavedContent: React.FC<SavedContentProps> = ({ onLoadContent, onCreateNew,
                         </div>
                       </div>
 
-                      <div className="flex items-center space-x-2 ml-4 flex-wrap">
-                        <button
-                          onClick={() => onEditContent(content)}
-                          className="flex items-center space-x-1 px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
-                          data-source-tsx="SavedContent Edit Button|src/components/SavedContent/SavedContent.tsx"
-                        >
-                          <Edit2 size={16} />
-                          <span>Edit</span>
-                        </button>
+                      {isAdmin && (
+                        <div className="flex items-center space-x-2 ml-4 flex-wrap">
+                          <button
+                            onClick={() => onEditContent(content)}
+                            className="flex items-center space-x-1 px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+                            data-source-tsx="SavedContent Edit Button|src/components/SavedContent/SavedContent.tsx"
+                          >
+                            <Edit2 size={16} />
+                            <span>Edit</span>
+                          </button>
 
-                        {user?.role === 'admin' && (
                           <button
                             onClick={() => setAssignModalContent({ id: content.id, title: content.title })}
                             className="flex items-center space-x-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
@@ -362,49 +364,49 @@ const SavedContent: React.FC<SavedContentProps> = ({ onLoadContent, onCreateNew,
                             <UserPlus size={16} />
                             <span>Assign</span>
                           </button>
-                        )}
 
-                        {content.isPublished && content.publicId ? (
-                          <button
-                            onClick={() => handleCopyLink(content.publicId!, content.id)}
-                            className="flex items-center space-x-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-                            data-source-tsx="SavedContent Copy Link Button|src/components/SavedContent/SavedContent.tsx"
-                          >
-                            {copiedId === content.id ? <Check size={16} /> : <Copy size={16} />}
-                            <span>{copiedId === content.id ? 'Copied!' : 'Copy Link'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handlePublish(content.id)}
-                            disabled={publishingId === content.id}
-                            className="flex items-center space-x-1 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                            data-source-tsx="SavedContent Publish Button|src/components/SavedContent/SavedContent.tsx"
-                          >
-                            <Share size={16} />
-                            <span>{publishingId === content.id ? 'Publishing...' : 'Publish'}</span>
-                          </button>
-                        )}
+                          {content.isPublished && content.publicId ? (
+                            <button
+                              onClick={() => handleCopyLink(content.publicId!, content.id)}
+                              className="flex items-center space-x-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                              data-source-tsx="SavedContent Copy Link Button|src/components/SavedContent/SavedContent.tsx"
+                            >
+                              {copiedId === content.id ? <Check size={16} /> : <Copy size={16} />}
+                              <span>{copiedId === content.id ? 'Copied!' : 'Copy Link'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handlePublish(content.id)}
+                              disabled={publishingId === content.id}
+                              className="flex items-center space-x-1 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                              data-source-tsx="SavedContent Publish Button|src/components/SavedContent/SavedContent.tsx"
+                            >
+                              <Share size={16} />
+                              <span>{publishingId === content.id ? 'Publishing...' : 'Publish'}</span>
+                            </button>
+                          )}
 
-                        <button
-                          onClick={() => handleDelete(group)}
-                          disabled={deletingId === content.id}
-                          className={`flex items-center space-x-1 px-4 py-2 rounded-lg transition-colors ${deleteConfirm === content.id
-                            ? 'bg-red-600 text-white hover:bg-red-700'
-                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                            } ${deletingId === content.id ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          data-source-tsx="SavedContent Delete Button|src/components/SavedContent/SavedContent.tsx"
-                        >
-                          <Trash2 size={16} />
-                          <span>
-                            {deletingId === content.id
-                              ? 'Deleting...'
-                              : deleteConfirm === content.id
-                                ? 'Confirm?'
-                                : 'Delete'
-                            }
-                          </span>
-                        </button>
-                      </div>
+                          <button
+                            onClick={() => handleDelete(group)}
+                            disabled={deletingId === content.id}
+                            className={`flex items-center space-x-1 px-4 py-2 rounded-lg transition-colors ${deleteConfirm === content.id
+                              ? 'bg-red-600 text-white hover:bg-red-700'
+                              : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                              } ${deletingId === content.id ? 'opacity-50 cursor-not-allowed' : ''}`}
+                            data-source-tsx="SavedContent Delete Button|src/components/SavedContent/SavedContent.tsx"
+                          >
+                            <Trash2 size={16} />
+                            <span>
+                              {deletingId === content.id
+                                ? 'Deleting...'
+                                : deleteConfirm === content.id
+                                  ? 'Confirm?'
+                                  : 'Delete'
+                              }
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                   );

@@ -81,7 +81,7 @@ export const MobileMoreSheet: React.FC<MobileMoreSheetProps> = ({
     ].filter(item => {
         // Handle special cases for learning community access
         if (item.id === 'learningHub' && user) {
-            return (user.can_access_learning_hub || user.role === 'admin') && isItemVisible('learningHub');
+            return (user.can_access_learning_hub || isAdmin) && isItemVisible('learningHub');
         }
         return isItemVisible(item.id);
     });

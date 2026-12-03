@@ -65,8 +65,7 @@ export const useDashboardTheme = () => useContext(DashboardThemeContext);
 
 export const DashboardThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [theme, setTheme] = useState<DashboardTheme>(DEFAULT_THEME);
-    const { user } = useAuth();
-    const isStaff = user?.role === 'admin' || user?.role === 'class_staff';
+    const { isStaff } = useAuth();
 
     // Fetch initial theme
     useEffect(() => {

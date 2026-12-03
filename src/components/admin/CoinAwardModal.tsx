@@ -61,7 +61,7 @@ export function CoinAwardModal({ isOpen, onClose, onAward, selectedCount, select
     const [maxDailyCount, setMaxDailyCount] = useState<number>(0);
 
     // Help admins notice why management is hidden
-    const showAdminHint = !isAdmin && user?.role === 'admin' && isUserView;
+    const showAdminHint = isUserView;
 
     useEffect(() => {
         if (isOpen) {
@@ -345,7 +345,7 @@ export function CoinAwardModal({ isOpen, onClose, onAward, selectedCount, select
                         )}
                     </div>
                     <div className="flex items-center gap-2">
-                        {(isAdmin || user?.role === 'admin') && (
+                        {isAdmin && (
                             <>
                                 <button
                                     onClick={() => {

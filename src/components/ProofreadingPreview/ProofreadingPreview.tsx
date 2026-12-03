@@ -23,7 +23,7 @@ const ProofreadingPreview: React.FC<ProofreadingPreviewProps> = ({
   onViewSaved,
   exerciseNumber,
 }) => {
-  const { user } = useAuth();
+  const { isAdmin } = useAuth();
   const { proofreadingPractices, appendProofreadingPractice, addProofreadingPractice } = useAppContext();
   const [parsedSentences, setParsedSentences] = useState<ProofreadingSentence[]>([]);
   const [selectedWords, setSelectedWords] = useState<Map<number, number>>(new Map());
@@ -395,7 +395,7 @@ const ProofreadingPreview: React.FC<ProofreadingPreviewProps> = ({
               </button>
 
               <div className="flex space-x-4">
-                {user?.role === 'admin' && (
+                {isAdmin && (
                   <button
                     onClick={handleSaveClick}
                     disabled={saveSuccess}

@@ -22,8 +22,7 @@ export const LearningSystemPage: React.FC<LearningSystemPageProps> = ({
   assignmentGradeKey = null,
   assignmentTitle = null,
 }) => {
-  const { user } = useAuth();
-  const isStaff = user?.role === 'admin' || user?.role === 'class_staff';
+  const { user, isStaff } = useAuth();
   const fromAssignment = Boolean(assignmentId);
   const [tab, setTab] = useState<HubTab>(fromAssignment ? 'practice' : isStaff ? 'checklist' : 'overview');
   const [showAssign, setShowAssign] = useState(false);

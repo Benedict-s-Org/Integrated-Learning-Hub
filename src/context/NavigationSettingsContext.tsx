@@ -75,8 +75,7 @@ export const useNavigationSettings = () => useContext(NavigationSettingsContext)
 
 export const NavigationSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [settings, setSettings] = useState<NavigationSettings>(DEFAULT_SETTINGS);
-  const { user, session, profileLoaded } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const { user, session, profileLoaded, isAdmin, isUserView } = useAuth();
 
   // Fetch initial settings
   useEffect(() => {
@@ -240,13 +239,14 @@ export const NavigationSettingsProvider: React.FC<{ children: React.ReactNode }>
     // 1. Get the target user context
     const targetUser = userOverride || user;
 
-    // 2. Admins ALWAYS see everything (unless we are specifically overriding with a non-admin user)
-    if (targetUser?.role === 'admin') {
+    // 2. Real admin view sees everything. Switch to User must NOT short-circuit —
+    // follow 4atest navigation_permissions / global Navigation Management instead.
+    if (targetUser?.role === 'admin' && !isUserView) {
       return true;
     }
 
     // 2b. Class staff always see Class Dashboard + Homework Management (scoped in those pages)
-    if (targetUser?.role === 'class_staff') {
+    if (targetUser?.role === 'class_staff' && !isUserView) {
       if (itemId === 'classDashboard' || itemId === 'homeworkRecord') {
         return true;
       }
@@ -261,8 +261,10 @@ export const NavigationSettingsProvider: React.FC<{ children: React.ReactNode }>
         // Handle array of strings format
         result = perms.includes(itemId);
       } else if (typeof perms === 'object') {
-        // Handle boolean map format
-        result = perms[itemId];
+        // Handle boolean map format — only treat as explicit when key is present
+        if (Object.prototype.hasOwnProperty.call(perms, itemId)) {
+          result = Boolean(perms[itemId]);
+        }
       }
     }
 
@@ -286,7 +288,7 @@ export const NavigationSettingsProvider: React.FC<{ children: React.ReactNode }>
     }
     
     return result;
-  }, [settings, user, profileLoaded]);
+  }, [settings, user, profileLoaded, isUserView]);
 
   return (
     <NavigationSettingsContext.Provider value={{ 
