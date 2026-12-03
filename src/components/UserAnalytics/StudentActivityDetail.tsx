@@ -19,12 +19,29 @@ import {
   Lightbulb,
   Sparkles,
   HelpCircle,
-  AlertTriangle
+  AlertTriangle,
+  Coins,
+  ClipboardList
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
-import { SpellingPracticeResult, ProofreadingPracticeResult, MemorizationSession, SpacedRepetitionAttempt } from '../../types';
+import { SpellingPracticeResult, ProofreadingPracticeResult, MemorizationSession } from '../../types';
 import { diagnoseQuestion, analyzeStudentProofreadingResults } from '../../utils/proofreadingAnalytics';
 import { ActivityHomeworkPanel } from './ActivityHomeworkPanel';
+import {
+  ActivityBehaviorPanel,
+  fetchStudentBehaviorPage,
+  type BehaviorRecord,
+} from './ActivityBehaviorPanel';
+import { homeworkDb } from '@/lib/homework/client';
+import {
+  buildHomeworkDiary,
+  type HomeworkDiaryDay,
+} from '@/lib/homework/homeworkDiary';
+import {
+  buildUnifiedTimeline,
+  type ActivityTimelineItem,
+  type ActivityTimelineKind,
+} from './activityTimeline';
 
 interface StudentActivityDetailProps {
   userId: string;
@@ -34,7 +51,17 @@ interface StudentActivityDetailProps {
   onClose: () => void;
 }
 
-type TabType = 'overview' | 'homework' | 'spelling' | 'proofreading' | 'memorization' | 'spaced_repetition';
+type TabType =
+  | 'overview'
+  | 'homework'
+  | 'behavior'
+  | 'spelling'
+  | 'proofreading'
+  | 'memorization'
+  | 'spaced_repetition';
+
+const TIMELINE_PAGE_SIZE = 30;
+const BEHAVIOR_PAGE_SIZE = 50;
 
 export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
   userId,
@@ -52,12 +79,77 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
   const [memorizationSessions, setMemorizationSessions] = useState<MemorizationSession[]>([]);
   const [srAttempts, setSrAttempts] = useState<any[]>([]);
   const [srSchedules, setSrSchedules] = useState<any[]>([]);
+  const [behaviorRecords, setBehaviorRecords] = useState<BehaviorRecord[]>([]);
+  const [behaviorTotal, setBehaviorTotal] = useState(0);
+  const [homeworkDays, setHomeworkDays] = useState<HomeworkDiaryDay[]>([]);
+  const [currentCoins, setCurrentCoins] = useState<number | null>(null);
+  const [timelineVisible, setTimelineVisible] = useState(TIMELINE_PAGE_SIZE);
   
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
+    setTimelineVisible(TIMELINE_PAGE_SIZE);
     loadActivities();
-  }, [userId]);
+    loadOverviewExtras();
+  }, [userId, className]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const loadOverviewExtras = async () => {
+    try {
+      const [{ rows, total }, roomRes, dutyRes] = await Promise.all([
+        fetchStudentBehaviorPage({
+          userId,
+          offset: 0,
+          limit: BEHAVIOR_PAGE_SIZE,
+        }),
+        (supabase as any)
+          .from('user_room_data')
+          .select('coins')
+          .eq('user_id', userId)
+          .maybeSingle(),
+        (() => {
+          let dutyQuery = homeworkDb
+            .from('morning_duty_logs')
+            .select('id, log_date, status, missing_items')
+            .eq('student_id', userId);
+          if (className) dutyQuery = dutyQuery.eq('class', className);
+          return dutyQuery;
+        })(),
+      ]);
+
+      setBehaviorRecords(rows);
+      setBehaviorTotal(total);
+      setCurrentCoins(
+        typeof roomRes?.data?.coins === 'number' ? roomRes.data.coins : null,
+      );
+
+      if (!dutyRes.error) {
+        const dutyLogs = (Array.isArray(dutyRes.data) ? dutyRes.data : []) as {
+          id: string;
+          log_date: string;
+          status: string;
+          missing_items: Record<string, string[]> | null;
+        }[];
+        const diary = buildHomeworkDiary({
+          dutyLogs,
+          makeupActions: [],
+          handIns: [],
+        });
+        setHomeworkDays(diary);
+      } else {
+        setHomeworkDays([]);
+      }
+    } catch (err) {
+      console.warn('[StudentActivityDetail] overview extras failed', err);
+    }
+  };
 
   const normalizeTipsUsed = (raw: any): number[] => {
     if (!raw) return [];
@@ -231,10 +323,95 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
     return analyzeStudentProofreadingResults(proofreadingResults);
   }, [proofreadingResults]);
 
+  const homeworkSummary = useMemo(() => {
+    const recent = homeworkDays.slice(0, 14);
+    let submitted = 0;
+    let missing = 0;
+    let absent = 0;
+    for (const day of recent) {
+      if (day.morningStatus === 'submitted') submitted += 1;
+      if (day.morningStatus === 'missing') missing += 1;
+      if (day.morningStatus === 'absent') absent += 1;
+    }
+    return { recentCount: recent.length, submitted, missing, absent, totalDays: homeworkDays.length };
+  }, [homeworkDays]);
+
+  const behaviorSummary = useMemo(() => {
+    let positive = 0;
+    let negative = 0;
+    let zeroCoin = 0;
+    let coinDelta = 0;
+    for (const row of behaviorRecords) {
+      if (row.type === 'positive') positive += 1;
+      if (row.type === 'negative') negative += 1;
+      if ((row.coin_amount || 0) === 0) zeroCoin += 1;
+      coinDelta += row.coin_amount || 0;
+    }
+    return { positive, negative, zeroCoin, coinDelta, loaded: behaviorRecords.length, total: behaviorTotal };
+  }, [behaviorRecords, behaviorTotal]);
+
+  const unifiedTimeline = useMemo(
+    () =>
+      buildUnifiedTimeline({
+        behavior: behaviorRecords,
+        homeworkDays,
+        spelling: spellingResults as any,
+        proofreading: proofreadingResults as any,
+        memorization: memorizationSessions as any,
+        spacedRepetition: srAttempts,
+      }),
+    [
+      behaviorRecords,
+      homeworkDays,
+      spellingResults,
+      proofreadingResults,
+      memorizationSessions,
+      srAttempts,
+    ],
+  );
+
+  const visibleTimeline = unifiedTimeline.slice(0, timelineVisible);
+
+  const jumpToTab = (kind: ActivityTimelineKind) => {
+    const map: Record<ActivityTimelineKind, TabType> = {
+      behavior: 'behavior',
+      homework: 'homework',
+      spelling: 'spelling',
+      proofreading: 'proofreading',
+      memorization: 'memorization',
+      spaced_repetition: 'spaced_repetition',
+    };
+    setActiveTab(map[kind]);
+    setExpandedId(null);
+  };
+
+  const timelineKindLabel = (kind: ActivityTimelineKind): string => {
+    switch (kind) {
+      case 'behavior':
+        return 'Behavior';
+      case 'homework':
+        return 'Homework';
+      case 'spelling':
+        return 'Spelling';
+      case 'proofreading':
+        return 'Proofreading';
+      case 'memorization':
+        return 'Memorization';
+      case 'spaced_repetition':
+        return 'Spaced Repetition';
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm transition-opacity">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm transition-opacity"
+      data-ui="DRAWER-STUDENT-ACTIVITY"
+      onClick={onClose}
+    >
       <div 
-        className="w-full max-w-2xl bg-white h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-300"
+        className="w-full h-[100dvh] md:h-full md:w-[min(80vw,72rem)] md:max-w-6xl bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-300"
+        data-ui="PANEL-STUDENT-ACTIVITY"
+        onClick={(event) => event.stopPropagation()}
       >
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-100 flex justify-between items-center bg-white/80 backdrop-blur-md sticky top-0 z-10">
@@ -263,23 +440,25 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="px-6 pt-4 flex space-x-1 border-b border-slate-100 bg-slate-50/50 overflow-x-auto scrollbar-hide">
+        {/* Tabs — Wide: single row without horizontal scroll; Compact: wrap */}
+        <div
+          className="px-4 md:px-6 pt-4 flex flex-wrap md:flex-nowrap gap-1 border-b border-slate-100 bg-slate-50/50"
+          data-ui="TABS-STUDENT-ACTIVITY"
+        >
           {[
-            { id: 'overview', label: 'Overview', count: null, icon: Activity },
+            { id: 'overview', label: 'Overview', count: null, icon: Activity, dataUi: 'TAB-ACTIVITY-OVERVIEW' },
             { id: 'homework', label: 'Homework', count: null, icon: BookOpen, dataUi: 'TAB-ACTIVITY-HOMEWORK' },
-            { id: 'spelling', label: 'Spelling', count: spellingResults.length, icon: Target },
-            { id: 'proofreading', label: 'Proofreading', count: proofreadingResults.length, icon: Trophy },
-            { id: 'memorization', label: 'Memorization', count: memorizationSessions.length, icon: Clock },
-            { id: 'spaced_repetition', label: 'Spaced Repetition', count: srAttempts.length, icon: Zap }
+            { id: 'behavior', label: 'Behavior', count: behaviorTotal || null, icon: ClipboardList, dataUi: 'TAB-ACTIVITY-BEHAVIOR' },
+            { id: 'spelling', label: 'Spelling', count: spellingResults.length, icon: Target, dataUi: 'TAB-ACTIVITY-SPELLING' },
+            { id: 'proofreading', label: 'Proofreading', count: proofreadingResults.length, icon: Trophy, dataUi: 'TAB-ACTIVITY-PROOFREADING' },
+            { id: 'memorization', label: 'Memorization', count: memorizationSessions.length, icon: Clock, dataUi: 'TAB-ACTIVITY-MEMORIZATION' },
+            { id: 'spaced_repetition', label: 'Spaced Repetition', count: srAttempts.length, icon: Zap, dataUi: 'TAB-ACTIVITY-SR' }
           ].map(tab => (
             <button
               key={tab.id}
-              {...((tab as { dataUi?: string }).dataUi
-                ? { 'data-ui': (tab as { dataUi: string }).dataUi }
-                : {})}
+              data-ui={tab.dataUi}
               onClick={() => { setActiveTab(tab.id as TabType); setExpandedId(null); }}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-all ${
+              className={`flex items-center gap-2 px-3 md:px-4 py-3 text-sm font-medium border-b-2 transition-all whitespace-nowrap ${
                 activeTab === tab.id 
                   ? 'border-indigo-600 text-indigo-700 bg-white rounded-t-lg' 
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-t-lg'
@@ -302,6 +481,8 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
         <div className="flex-1 overflow-y-auto bg-slate-50/50 p-6">
           {activeTab === 'homework' ? (
             <ActivityHomeworkPanel userId={userId} className={className} />
+          ) : activeTab === 'behavior' ? (
+            <ActivityBehaviorPanel userId={userId} pageSize={BEHAVIOR_PAGE_SIZE} />
           ) : loading ? (
             <div className="flex flex-col items-center justify-center h-48 space-y-4">
               <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
@@ -310,7 +491,7 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
           ) : (
             <div className="space-y-4">
               {activeTab === 'overview' && (
-                <div className="space-y-6">
+                <div className="space-y-6" data-ui="SECTION-ACTIVITY-OVERVIEW">
                   {/* Summary Stats Panel */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
@@ -328,12 +509,12 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
                       </div>
                       <div>
                         <p className="text-sm font-medium text-slate-500">Total Activities</p>
-                        <p className="text-2xl font-bold text-slate-800">{spellingResults.length + proofreadingResults.length + memorizationSessions.length + srAttempts.length}</p>
+                        <p className="text-2xl font-bold text-slate-800">{spellingResults.length + proofreadingResults.length + memorizationSessions.length + srAttempts.length + behaviorTotal}</p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                       <div className="flex items-center gap-2 mb-3 text-slate-700">
                         <Target size={18} className="text-emerald-500" />
@@ -417,6 +598,64 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    <div
+                      className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-200 transition-colors"
+                      data-ui="CARD-ACTIVITY-HOMEWORK-SUMMARY"
+                      onClick={() => setActiveTab('homework')}
+                    >
+                      <div className="flex items-center gap-2 mb-3 text-slate-700">
+                        <BookOpen size={18} className="text-sky-500" />
+                        <h4 className="font-semibold">Homework</h4>
+                      </div>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Tracked days:</span>
+                          <span className="font-medium">{homeworkSummary.totalDays}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Submitted (14d):</span>
+                          <span className="font-medium text-emerald-700">{homeworkSummary.submitted}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Missing (14d):</span>
+                          <span className="font-medium text-rose-600">{homeworkSummary.missing}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Absent (14d):</span>
+                          <span className="font-medium">{homeworkSummary.absent}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-200 transition-colors"
+                      data-ui="CARD-ACTIVITY-BEHAVIOR-COINS"
+                      onClick={() => setActiveTab('behavior')}
+                    >
+                      <div className="flex items-center gap-2 mb-3 text-slate-700">
+                        <Coins size={18} className="text-amber-500" />
+                        <h4 className="font-semibold">Behavior & Coins</h4>
+                      </div>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Current coins:</span>
+                          <span className="font-medium">{currentCoins ?? '—'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Behavior logs:</span>
+                          <span className="font-medium">{behaviorSummary.total}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Positive / Negative:</span>
+                          <span className="font-medium">{behaviorSummary.positive} / {behaviorSummary.negative}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Zero-coin logs:</span>
+                          <span className="font-medium">{behaviorSummary.zeroCoin}</span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Mini-chart (Recent Spelling Trend) */}
@@ -443,6 +682,75 @@ export const StudentActivityDetail: React.FC<StudentActivityDetailProps> = ({
                       <div className="text-center mt-2 text-xs text-slate-400">Last 10 practices (oldest to newest)</div>
                     </div>
                   )}
+
+                  {/* Unified Timeline */}
+                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm" data-ui="SECTION-ACTIVITY-UNIFIED-TIMELINE">
+                    <div className="flex items-center justify-between gap-3 mb-4">
+                      <div className="flex items-center gap-2">
+                        <Activity size={18} className="text-indigo-500" />
+                        <h4 className="font-semibold text-slate-700">Unified Timeline</h4>
+                      </div>
+                      <span className="text-xs text-slate-400">
+                        Showing {Math.min(timelineVisible, unifiedTimeline.length)} of {unifiedTimeline.length}
+                      </span>
+                    </div>
+                    {visibleTimeline.length === 0 ? (
+                      <p className="text-sm text-slate-500 text-center py-8">No recent records yet.</p>
+                    ) : (
+                      <div className="space-y-2" data-ui="LIST-ACTIVITY-UNIFIED-TIMELINE">
+                        {visibleTimeline.map((item: ActivityTimelineItem) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => jumpToTab(item.kind)}
+                            className="w-full text-left px-4 py-3 rounded-xl border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition-colors"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                    {timelineKindLabel(item.kind)}
+                                  </span>
+                                  {item.tone && (
+                                    <span
+                                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                        item.tone === 'positive'
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : item.tone === 'negative'
+                                            ? 'bg-rose-50 text-rose-700'
+                                            : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      {item.tone}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="font-medium text-slate-800 break-words">{item.title}</p>
+                                {item.detail && (
+                                  <p className="text-xs text-slate-500 mt-0.5">{item.detail}</p>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-400 shrink-0">
+                                {formatDate(item.at)}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {timelineVisible < unifiedTimeline.length && (
+                      <div className="flex justify-center pt-4">
+                        <button
+                          type="button"
+                          data-ui="BTN-ACTIVITY-TIMELINE-LOAD-MORE"
+                          onClick={() => setTimelineVisible((n) => n + TIMELINE_PAGE_SIZE)}
+                          className="px-5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-white"
+                        >
+                          Load More
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
