@@ -77,6 +77,23 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
 
+  /** Student-facing level badge: memorization uses the student's set level; skip fake defaults. */
+  const getDisplayLevel = (assignment: UnifiedAssignment): number | null => {
+    if (assignment.assignment_type === 'memorization') {
+      return user?.memorization_level ?? null;
+    }
+    if (assignment.assignment_type === 'learning_system' || assignment.assignment_type === 'spaced_repetition') {
+      return null;
+    }
+    if (assignment.assignment_type === 'spelling') {
+      return assignment.assignment_level ?? user?.spelling_level ?? null;
+    }
+    if (assignment.assignment_type === 'proofreading') {
+      return assignment.assignment_level ?? user?.proofreading_level ?? null;
+    }
+    return assignment.assignment_level ?? null;
+  };
+
   // Skip fetch while Switch-to-User is on but spoofed student id is not ready yet
   const canFetchStudentAssignments =
     !!user?.id && !(isUserView && user.role === 'admin');
@@ -388,6 +405,7 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
               {filteredAssignments.map((assignment) => {
                 const statusInfo = getStatusInfo(assignment);
                 const daysUntilDue = getDaysUntilDue(assignment.due_date);
+                const displayLevel = getDisplayLevel(assignment);
 
                 return (
                   <div
@@ -405,14 +423,14 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
                           <div>
                             <div className="flex items-center gap-2">
                               <h3 className="text-lg font-semibold text-slate-800">{assignment.title}</h3>
-                              {assignment.assignment_level && (
+                              {displayLevel != null && (
                                 <Badge
-                                  className={`text-[10px] font-black px-1.5 py-0 ${assignment.assignment_level === 1
+                                  className={`text-[10px] font-black px-1.5 py-0 ${displayLevel === 1
                                     ? "bg-blue-100 text-blue-600 border-blue-200"
                                     : "bg-purple-100 text-purple-600 border-purple-200"
                                     }`}
                                 >
-                                  LV {assignment.assignment_level}
+                                  LV {displayLevel}
                                 </Badge>
                               )}
                             </div>

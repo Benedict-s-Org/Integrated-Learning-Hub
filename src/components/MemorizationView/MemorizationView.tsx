@@ -103,9 +103,7 @@ const MemorizationView: React.FC<MemorizationViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [difficultyLevel] = useState<DifficultyLevel>(
-    (user?.memorization_level as DifficultyLevel) || 3
-  );
+  const difficultyLevel = (user?.memorization_level as DifficultyLevel) || 3;
   
   const startTimeRef = useRef<number>(Date.now());
   const sessionSavedRef = useRef<boolean>(false);
