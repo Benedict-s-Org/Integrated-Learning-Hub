@@ -278,6 +278,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [testUserId, setTestUserId] = useState<string | null>(null);
   const [testUserPermissions, setTestUserPermissions] = useState<Record<string, boolean>>({});
   const [testUserDisplayName, setTestUserDisplayName] = useState<string>('4atest');
+  const [testUserLevels, setTestUserLevels] = useState<{
+    memorization_level: number;
+    spelling_level: number;
+    proofreading_level: number;
+    reading_level: number;
+    reading_rearranging_level: number;
+    reading_proofreading_level: number;
+  } | null>(null);
   const [impersonatedAdminId, setImpersonatedAdminId] = useState<string | null>(null);
 
   // Prefetch Switch-to-User target while admin is signed in (avoid race on toggle)
@@ -286,13 +294,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTestUserId(null);
       setTestUserPermissions({});
       setTestUserDisplayName('4atest');
+      setTestUserLevels(null);
       return;
     }
 
     let cancelled = false;
     supabase
       .from('users' as any)
-      .select('id, display_name, navigation_permissions')
+      .select(
+        'id, display_name, navigation_permissions, memorization_level, spelling_level, proofreading_level, reading_level, reading_rearranging_level, reading_proofreading_level',
+      )
       .eq('username', ADMIN_USER_VIEW_TARGET)
       .maybeSingle()
       .then(({ data }: any) => {
@@ -302,6 +313,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTestUserPermissions(
           (data.navigation_permissions as Record<string, boolean>) || {},
         );
+        setTestUserLevels({
+          memorization_level: data.memorization_level || 1,
+          spelling_level: data.spelling_level || 1,
+          proofreading_level: data.proofreading_level || 1,
+          reading_level: data.reading_level || 1,
+          reading_rearranging_level: data.reading_rearranging_level || 1,
+          reading_proofreading_level: data.reading_proofreading_level || 1,
+        });
       });
 
     return () => {
@@ -408,7 +427,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           username: '4atest',
           display_name: testUserDisplayName,
           role: 'user' as const, // Spoof as regular student
-          navigation_permissions: testUserPermissions
+          navigation_permissions: testUserPermissions,
+          // Apply the test student's real levels (not the admin's defaults)
+          memorization_level: testUserLevels?.memorization_level ?? 1,
+          spelling_level: testUserLevels?.spelling_level ?? 1,
+          proofreading_level: testUserLevels?.proofreading_level ?? 1,
+          reading_level: testUserLevels?.reading_level ?? 1,
+          reading_rearranging_level: testUserLevels?.reading_rearranging_level ?? 1,
+          reading_proofreading_level: testUserLevels?.reading_proofreading_level ?? 1,
         };
       }
       if (impersonatedAdminProfile) {
@@ -416,7 +442,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     return sessionUser;
-  }, [sessionUser, isUserView, testUserId, testUserDisplayName, testUserPermissions, impersonatedAdminProfile]);
+  }, [sessionUser, isUserView, testUserId, testUserDisplayName, testUserPermissions, testUserLevels, impersonatedAdminProfile]);
 
   const value = useMemo(() => ({
     user: effectiveUser,

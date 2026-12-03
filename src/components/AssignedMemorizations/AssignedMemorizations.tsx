@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Play, CheckCircle, Clock, AlertCircle } from 'lucide-react';
-import { Button } from '../ui/Button';
+import { CheckCircle, Clock, AlertCircle } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { AssignedMemorizationContent, MemorizationState } from '../../types';
+import { AssignedMemorizationContent, MemorizationState, PracticeMode } from '../../types';
 import { processText } from '../../utils/textProcessor';
+import MemorizationModeButtons from '../MemorizationModeButtons/MemorizationModeButtons';
 
 interface AssignedMemorizationsProps {
-  onLoadContent: (content: any) => void;
+  onLoadContent: (content: MemorizationState) => void;
 }
 
 
@@ -66,14 +66,14 @@ const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadCon
     }
   };
 
-  const handlePractice = (assignment: any) => {
+  const handlePractice = (assignment: AssignedMemorizationContent, practiceMode: PracticeMode) => {
     const words = processText(assignment.original_text);
     const wordsWithSelection = words.map((word) => ({
       ...word,
       isMemorized: assignment.selected_word_indices.includes(word.index),
     }));
 
-    const memorizationState = {
+    const memorizationState: MemorizationState = {
       id: assignment.content_id,
       originalText: assignment.original_text,
       words: wordsWithSelection,
@@ -81,7 +81,7 @@ const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadCon
       hiddenWords: new Set(assignment.selected_word_indices),
       title: assignment.title,
       assignmentId: assignment.id,
-      practiceMode: (assignment.practice_mode || 'memorization').split(',')[0].trim() || 'memorization',
+      practiceMode,
     };
 
     onLoadContent(memorizationState);
@@ -162,12 +162,13 @@ const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadCon
                           key={assignment.id}
                           className={`border rounded-lg p-6 hover:shadow-md transition-shadow ${overdue ? 'border-red-300 bg-red-50' : 'border-gray-200'
                             }`}
+                          data-ui="CARD-ASSIGNMENT-MEMORIZATION"
                         >
-                          <div className="flex items-start justify-between">
+                          <div className="flex items-start justify-between gap-4">
                             <div className="flex-1 min-w-0">
                               <h3 className="text-lg font-semibold text-gray-800 mb-2">{assignment.title}</h3>
                               <p className="text-gray-600 text-sm mb-3 line-clamp-2">{assignment.original_text}</p>
-                              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mb-3">
                                 <span className="flex items-center space-x-1">
                                   <Clock size={14} />
                                   <span>Assigned {formatDate(assignment.assigned_at)}</span>
@@ -192,13 +193,11 @@ const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadCon
                                 <span>By {assignment.assigned_by_username}</span>
                                 <span>{assignment.selected_word_indices.length} words</span>
                               </div>
+                              <MemorizationModeButtons
+                                practiceMode={assignment.practice_mode}
+                                onSelect={(mode) => handlePractice(assignment, mode)}
+                              />
                             </div>
-                            <Button
-                              onClick={() => handlePractice(assignment)}
-                              icon={Play}
-                            >
-                              Start
-                            </Button>
                           </div>
                         </div>
                       );
@@ -217,27 +216,25 @@ const AssignedMemorizations: React.FC<AssignedMemorizationsProps> = ({ onLoadCon
                       <div
                         key={assignment.id}
                         className="border border-gray-200 rounded-lg p-6 bg-green-50 hover:shadow-md transition-shadow"
+                        data-ui="CARD-ASSIGNMENT-MEMORIZATION"
                       >
-                        <div className="flex items-start justify-between">
+                        <div className="flex items-start justify-between gap-4">
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center space-x-2 mb-2">
                               <CheckCircle size={20} className="text-green-600" />
                               <h3 className="text-lg font-semibold text-gray-800">{assignment.title}</h3>
                             </div>
                             <p className="text-gray-600 text-sm mb-3 line-clamp-2">{assignment.original_text}</p>
-                            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500">
+                            <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 mb-3">
                               <span>Completed {formatDate(assignment.completed_at!)}</span>
                               <span>By {assignment.assigned_by_username}</span>
                               <span>{assignment.selected_word_indices.length} words</span>
                             </div>
+                            <MemorizationModeButtons
+                              practiceMode={assignment.practice_mode}
+                              onSelect={(mode) => handlePractice(assignment, mode)}
+                            />
                           </div>
-                          <Button
-                            onClick={() => handlePractice(assignment)}
-                            variant="secondary"
-                            icon={Play}
-                          >
-                            Practice Again
-                          </Button>
                         </div>
                       </div>
                     ))}
