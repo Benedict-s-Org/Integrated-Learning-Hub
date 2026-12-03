@@ -1718,11 +1718,25 @@ function AppRoutes() {
 }
 
 function AppProviderWrapper() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+
+  // Don't mount MemoryPalace/realtime-heavy providers for anonymous visitors —
+  // otherwise / briefly opens websockets then redirects to /login (BFCache noise).
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-gray-600">Loading...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
-    <AppProvider userId={user?.id}>
-      <SpacedRepetitionProvider userId={user?.id}>
+    <AppProvider userId={user.id}>
+      <SpacedRepetitionProvider userId={user.id}>
         <SpellingSrsProvider>
           <MemoryPalaceProvider>
             <SourceInspector />
