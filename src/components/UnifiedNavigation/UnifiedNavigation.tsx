@@ -270,12 +270,13 @@ export const UnifiedNavigation: React.FC<UnifiedNavigationProps> = ({
                                 />
                             )}
 
-                            {user.role !== 'admin' && isItemVisible('assignments') && (
+                            {(isUserView || user.role !== 'admin') && isItemVisible('assignments') && (
                                 <NavItem
                                     icon={ClipboardList}
                                     label="Assignments"
                                     isActive={currentPage === 'assignments'}
                                     onClick={() => onPageChange('assignments')}
+                                    data-ui="NAV-ASSIGNMENTS"
                                 />
                             )}
                             {isItemVisible('saved') && (
