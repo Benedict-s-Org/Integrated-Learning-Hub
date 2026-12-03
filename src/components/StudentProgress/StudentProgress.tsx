@@ -79,17 +79,29 @@ const StudentProgress: React.FC = () => {
         setMemorizationSessions(memorizationData as any);
       }
 
-      const { data: spellingRankData } = await (supabase as any).rpc('get_spelling_rankings');
-      if (spellingRankData) {
-        setSpellingRankings(spellingRankData as any);
-        const userRank = (spellingRankData as any[]).find((r: RankingEntry) => r.user_id === user.id);
+      const { data: spellingRankData, error: spellingRankError } = await (supabase as any).rpc(
+        'get_spelling_rankings'
+      );
+      if (spellingRankError) {
+        console.warn('Spelling rankings unavailable:', spellingRankError.message);
+        setSpellingRankings([]);
+        setUserSpellingRank(null);
+      } else if (Array.isArray(spellingRankData)) {
+        setSpellingRankings(spellingRankData as RankingEntry[]);
+        const userRank = (spellingRankData as RankingEntry[]).find((r) => r.user_id === user.id);
         setUserSpellingRank(userRank ? Number(userRank.rank) : null);
       }
 
-      const { data: proofreadingRankData } = await (supabase as any).rpc('get_proofreading_rankings');
-      if (proofreadingRankData) {
-        setProofreadingRankings(proofreadingRankData as any);
-        const userRank = (proofreadingRankData as any[]).find((r: RankingEntry) => r.user_id === user.id);
+      const { data: proofreadingRankData, error: proofreadingRankError } = await (supabase as any).rpc(
+        'get_proofreading_rankings'
+      );
+      if (proofreadingRankError) {
+        console.warn('Proofreading rankings unavailable:', proofreadingRankError.message);
+        setProofreadingRankings([]);
+        setUserProofreadingRank(null);
+      } else if (Array.isArray(proofreadingRankData)) {
+        setProofreadingRankings(proofreadingRankData as RankingEntry[]);
+        const userRank = (proofreadingRankData as RankingEntry[]).find((r) => r.user_id === user.id);
         setUserProofreadingRank(userRank ? Number(userRank.rank) : null);
       }
     } catch (error) {
