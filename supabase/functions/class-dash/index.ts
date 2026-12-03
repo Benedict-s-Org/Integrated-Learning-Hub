@@ -398,13 +398,13 @@ async function handleAction(
         return json({ error: "access_denied", message: "Student not in class" }, 403);
       }
       const kind =
-        payload.type === "consequence" || payload.type === "reward"
+        payload.type === "consequence" || payload.type === "reward" || payload.type === "neutral"
           ? payload.type
           : amount < 0
             ? "consequence"
             : amount > 0
               ? "reward"
-              : "consequence";
+              : "neutral";
       const { error } = await sb.rpc("increment_room_coins", {
         target_user_id: userId,
         amount,

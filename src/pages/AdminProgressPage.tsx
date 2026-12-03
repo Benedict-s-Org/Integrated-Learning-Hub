@@ -355,7 +355,8 @@ export function AdminProgressPage({ isEmbedded = false, forcedAdminId }: AdminPr
             amount: amount,
             log_reason: '手動調整 (Manual Balance Adjustment)',
             log_admin_id: currentUser?.id,
-            p_skip_daily_count: true // Manual adjustments shouldn't count towards the 3-limit reward
+            p_skip_daily_count: true, // Manual adjustments shouldn't count towards the 3-limit reward
+            p_kind: amount < 0 ? 'consequence' : amount > 0 ? 'reward' : 'neutral'
           });
           return { userId, error };
         })

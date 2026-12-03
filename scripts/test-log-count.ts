@@ -26,7 +26,8 @@ async function checkLog() {
         .from('student_records')
         .select('id, coin_amount, message, assigned_at, is_reverted')
         .eq('is_reverted', false)
-        .or('coin_amount.neq.0,message.ilike.%Toilet/Break%,assigned_at.is.not.null')
+        .or('is_deleted.is.null,is_deleted.eq.false')
+        .or('is_internal.is.null,is_internal.eq.false')
         .limit(5);
 
     if (filterError) {
