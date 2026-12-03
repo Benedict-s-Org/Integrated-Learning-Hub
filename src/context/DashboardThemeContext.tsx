@@ -101,8 +101,12 @@ export const DashboardThemeProvider: React.FC<{ children: React.ReactNode }> = (
         fetchTheme();
     }, []);
 
-    // Subscribe to real-time changes
+    // Subscribe to real-time changes (skip on login route to avoid unused sockets)
     useEffect(() => {
+        if (typeof window !== 'undefined' && window.location.pathname === '/login') {
+            return;
+        }
+
         const subscription = supabase
             .channel('public:system_config')
             .on(

@@ -73,8 +73,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    let cancelled = false;
+    // Never leave the shell stuck on "Loading..." if auth storage/network hangs.
+    const unblockTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoading((prev) => {
+        if (!prev) return prev;
+        console.warn('[AuthContext] Auth bootstrap timed out — unblocking UI');
+        return false;
+      });
+      setProfileLoaded(true);
+    }, 8000);
+
     // 1. Check active session
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (cancelled) return;
       setSession(session);
       if (session?.user) {
         currentUserIdRef.current = session.user.id;
@@ -83,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         
         // Fetch full profile
         fetchFullProfile(session.user.id).then(fullData => {
+          if (cancelled) return;
           setSessionUser((prev: UserProfile | null) => prev ? { ...prev, ...fullData } : null);
           setProfileLoaded(true);
           console.log(`[AuthContext] Session initialized. User ID: ${session.user.id}, Role: ${fullData.role || 'user'}`);
@@ -90,9 +104,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error('[AuthContext] Initial profile fetch failed:', err);
           setProfileLoaded(true); // Still mark as loaded to unblock app
         }).finally(() => {
-          setLoading(false);
+          if (!cancelled) setLoading(false);
         });
       } else {
+        setSessionUser(null);
+        setProfileLoaded(true);
+        setLoading(false);
+      }
+    }).catch((err) => {
+      console.error('[AuthContext] getSession failed:', err);
+      if (!cancelled) {
         setSessionUser(null);
         setProfileLoaded(true);
         setLoading(false);
@@ -101,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 2. Listen for changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
       setSession(session);
       
       if (session?.user) {
@@ -114,14 +136,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setLoading(true);
 
           fetchFullProfile(session.user.id).then(fullData => {
+            if (cancelled) return;
             setSessionUser(prev => prev ? { ...prev, ...fullData } : null);
             setProfileLoaded(true);
           }).finally(() => {
-            setLoading(false);
+            if (!cancelled) setLoading(false);
           });
         } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
           // In the background, refresh the profile without blacking out the app
           fetchFullProfile(session.user.id).then(fullData => {
+            if (cancelled) return;
             setSessionUser(prev => prev ? { ...prev, ...fullData } : null);
           });
         }
@@ -133,7 +157,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    return () => subscription.unsubscribe();
+    // Drop realtime sockets before BFCache freezes the page (avoids noisy console failures).
+    const handlePageHide = () => {
+      void supabase.removeAllChannels();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(unblockTimer);
+      window.removeEventListener('pagehide', handlePageHide);
+      subscription.unsubscribe();
+    };
   }, []);
 
   // Proactive self-healing synchronization (Optimized)
@@ -282,7 +317,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     memorization_level: number;
     spelling_level: number;
     proofreading_level: number;
-    reading_level: number;
     reading_rearranging_level: number;
     reading_proofreading_level: number;
   } | null>(null);
@@ -298,10 +332,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
+      // Note: public.users has no `reading_level` column — do not select it (breaks the whole prefetch).
       const { data, error } = await supabase
         .from('users' as any)
         .select(
-          'id, display_name, navigation_permissions, memorization_level, spelling_level, proofreading_level, reading_level, reading_rearranging_level, reading_proofreading_level',
+          'id, display_name, navigation_permissions, memorization_level, spelling_level, proofreading_level, reading_rearranging_level, reading_proofreading_level',
         )
         .eq('username', ADMIN_USER_VIEW_TARGET)
         .maybeSingle();
@@ -322,7 +357,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         memorization_level: row.memorization_level || 1,
         spelling_level: row.spelling_level || 1,
         proofreading_level: row.proofreading_level || 1,
-        reading_level: row.reading_level || 1,
         reading_rearranging_level: row.reading_rearranging_level || 1,
         reading_proofreading_level: row.reading_proofreading_level || 1,
       });
@@ -469,7 +503,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           memorization_level: testUserLevels?.memorization_level ?? 1,
           spelling_level: testUserLevels?.spelling_level ?? 1,
           proofreading_level: testUserLevels?.proofreading_level ?? 1,
-          reading_level: testUserLevels?.reading_level ?? 1,
           reading_rearranging_level: testUserLevels?.reading_rearranging_level ?? 1,
           reading_proofreading_level: testUserLevels?.reading_proofreading_level ?? 1,
         };
