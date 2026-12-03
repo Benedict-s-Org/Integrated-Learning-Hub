@@ -500,7 +500,7 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
                 <span className="font-semibold">Tip:</span> Make sure each word is pronounced correctly.
                 Select a specific voice above to ensure consistent pronunciation across all devices.
               </p>
-              {user?.role === 'admin' && (
+              {isAdmin && (
                 <div className="mt-3 text-sm text-gray-700">
                   <p className="font-medium">
                     Audio confirmed {confirmedCount}/{words.length}
@@ -545,7 +545,7 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
               </button>
 
               <div className="flex items-center space-x-3">
-                {user?.role === 'admin' && (
+                {isAdmin && (
                   <button
                     onClick={handleSave}
                     disabled={saving || saveSuccess || !canSave}

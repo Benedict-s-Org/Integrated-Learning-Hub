@@ -140,7 +140,7 @@ interface PerformanceDistribution {
 }
 
 const UserAnalytics: React.FC = () => {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -182,10 +182,10 @@ const UserAnalytics: React.FC = () => {
   const [archivedClasses, setArchivedClasses] = useState<string[]>([]);
 
   useEffect(() => {
-    if (user && user.role === 'admin') {
+    if (isAdmin) {
       loadAllAnalytics();
     }
-  }, [user]);
+  }, [isAdmin]);
 
   const loadAllAnalytics = async (isSilent = false) => {
     if (isSilent) {

@@ -55,8 +55,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
   assignmentGradeKey = null,
   autoStart = false,
 }) => {
-  const { user } = useAuth();
-  const isStaff = user?.role === 'admin' || user?.role === 'class_staff';
+  const { user, isStaff } = useAuth();
   const derivedGrade = parseLearningSystemGradeKey(user?.classes ?? user?.class ?? null);
   const assignmentGrade =
     assignmentGradeKey && isLearningSystemGradeKey(assignmentGradeKey)

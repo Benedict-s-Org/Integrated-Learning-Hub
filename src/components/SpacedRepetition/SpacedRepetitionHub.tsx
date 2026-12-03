@@ -25,7 +25,7 @@ export function SpacedRepetitionHub({
   masterModeSetId,
   setMasterModeSetId,
 }: SpacedRepetitionHubProps) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const {
     sets,
     assignedSets,
@@ -328,7 +328,7 @@ export function SpacedRepetitionHub({
                       </div>
 
                       {/* Assigned Students */}
-                      {user?.role === 'admin' && setAssignmentMap[set.id] && setAssignmentMap[set.id].students.length > 0 && (
+                      {isAdmin && setAssignmentMap[set.id] && setAssignmentMap[set.id].students.length > 0 && (
                         <div className="mb-2 p-2 bg-indigo-50 rounded-lg border border-indigo-100">
                           <div className="flex items-center gap-1.5 mb-1">
                             <Users className="w-3.5 h-3.5 text-indigo-600" />
@@ -351,7 +351,7 @@ export function SpacedRepetitionHub({
                       )}
                     </div>
 
-                    {user?.role === 'admin' && (
+                    {isAdmin && (
                       <div className="mb-4 p-2 bg-blue-50/50 rounded-lg border border-blue-100 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2">
                           <Star size={14} className={masterModeSetId === set.id ? "text-blue-600 fill-blue-600" : "text-gray-400"} />
@@ -377,7 +377,7 @@ export function SpacedRepetitionHub({
                       >
                         Practice
                       </button>
-                      {user?.role === 'admin' && (
+                      {isAdmin && (
                         <button
                           onClick={() => setAssigningSet({ id: set.id, title: set.title })}
                           className="p-2 text-indigo-600 hover:bg-indigo-50 rounded transition-colors"

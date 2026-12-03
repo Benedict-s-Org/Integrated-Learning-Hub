@@ -490,16 +490,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Effective user for the rest of the app (allows admin to see test user assignments or impersonate other admins)
   const effectiveUser = useMemo(() => {
     if (sessionUser?.role === 'admin') {
-      if (isUserView && testUserId) {
+      // Always spoof student identity while Switch to User is on — even if prefetch
+      // has not finished — so UI never treats the session as admin (nav / Saved gates).
+      if (isUserView) {
         return {
           ...sessionUser!,
-          id: testUserId,
+          ...(testUserId ? { id: testUserId } : {}),
           email: ADMIN_USER_VIEW_TARGET,
           username: '4atest',
-          display_name: testUserDisplayName,
-          role: 'user' as const, // Spoof as regular student
+          display_name: testUserDisplayName || '4atest',
+          role: 'user' as const,
           navigation_permissions: testUserPermissions,
-          // Apply the test student's real levels (not the admin's defaults)
           memorization_level: testUserLevels?.memorization_level ?? 1,
           spelling_level: testUserLevels?.spelling_level ?? 1,
           proofreading_level: testUserLevels?.proofreading_level ?? 1,
