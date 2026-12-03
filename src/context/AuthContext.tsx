@@ -11,7 +11,7 @@ import { Session, User } from '@supabase/supabase-js';
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 /** Student account used when an admin toggles "Switch to User" (auth session stays admin). */
-const ADMIN_USER_VIEW_TARGET = '4atest@superleekam.edu.hk';
+export const ADMIN_USER_VIEW_TARGET = '4atest@superleekam.edu.hk';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [sessionUser, setSessionUser] = useState<UserProfile | null>(null);
@@ -322,6 +322,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   } | null>(null);
   const [impersonatedAdminId, setImpersonatedAdminId] = useState<string | null>(null);
 
+  const refreshUserViewTarget = useCallback(async () => {
+    if (sessionUser?.role !== 'admin') {
+      setTestUserId(null);
+      setTestUserPermissions({});
+      setTestUserDisplayName('4atest');
+      setTestUserLevels(null);
+      return;
+    }
+
+    try {
+      // Note: public.users has no `reading_level` column — do not select it (breaks the whole prefetch).
+      const { data, error } = await supabase
+        .from('users' as any)
+        .select(
+          'id, display_name, navigation_permissions, memorization_level, spelling_level, proofreading_level, reading_rearranging_level, reading_proofreading_level',
+        )
+        .eq('username', ADMIN_USER_VIEW_TARGET)
+        .maybeSingle();
+
+      if (error) {
+        console.error('Failed to refresh Switch-to-User target:', error);
+        return;
+      }
+      if (!data) return;
+
+      const row = data as any;
+      setTestUserId(row.id);
+      setTestUserDisplayName(row.display_name || '4atest');
+      setTestUserPermissions(
+        (row.navigation_permissions as Record<string, boolean>) || {},
+      );
+      setTestUserLevels({
+        memorization_level: row.memorization_level || 1,
+        spelling_level: row.spelling_level || 1,
+        proofreading_level: row.proofreading_level || 1,
+        reading_rearranging_level: row.reading_rearranging_level || 1,
+        reading_proofreading_level: row.reading_proofreading_level || 1,
+      });
+    } catch (err) {
+      console.error('Failed to refresh Switch-to-User target:', err);
+    }
+  }, [sessionUser?.role]);
+
+  const applyUserViewPermissions = useCallback(
+    (userId: string, permissions: Record<string, boolean>) => {
+      if (!userId || !testUserId || userId !== testUserId) return;
+      setTestUserPermissions(permissions || {});
+    },
+    [testUserId],
+  );
+
   // Prefetch Switch-to-User target while admin is signed in (avoid race on toggle)
   useEffect(() => {
     if (sessionUser?.role !== 'admin') {
@@ -333,39 +384,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     let cancelled = false;
-    // Note: public.users has no `reading_level` column — do not select it (breaks the whole prefetch).
-    supabase
-      .from('users' as any)
-      .select(
-        'id, display_name, navigation_permissions, memorization_level, spelling_level, proofreading_level, reading_rearranging_level, reading_proofreading_level',
-      )
-      .eq('username', ADMIN_USER_VIEW_TARGET)
-      .maybeSingle()
-      .then(({ data, error }: any) => {
-        if (cancelled) return;
-        if (error) {
-          console.warn('[AuthContext] Failed to prefetch Switch-to-User target:', error);
-          return;
-        }
-        if (!data) return;
-        setTestUserId(data.id);
-        setTestUserDisplayName(data.display_name || '4atest');
-        setTestUserPermissions(
-          (data.navigation_permissions as Record<string, boolean>) || {},
-        );
-        setTestUserLevels({
-          memorization_level: data.memorization_level || 1,
-          spelling_level: data.spelling_level || 1,
-          proofreading_level: data.proofreading_level || 1,
-          reading_rearranging_level: data.reading_rearranging_level || 1,
-          reading_proofreading_level: data.reading_proofreading_level || 1,
-        });
-      });
+    void refreshUserViewTarget().then(() => {
+      if (cancelled) return;
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [sessionUser?.id, sessionUser?.role]);
+  }, [sessionUser?.id, sessionUser?.role, refreshUserViewTarget]);
+
+  // Re-fetch permissions every time admin enters User view (picks up Navigation Management saves)
+  useEffect(() => {
+    if (!isUserView || sessionUser?.role !== 'admin') return;
+    void refreshUserViewTarget();
+  }, [isUserView, sessionUser?.role, refreshUserViewTarget]);
 
   // Check for super admin status for the real session user
   useEffect(() => {
@@ -407,9 +439,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [impersonatedAdminId, sessionUser?.id]);
 
-  const toggleViewMode = () => {
-    setIsUserView(prev => !prev);
-  };
+  const toggleViewMode = useCallback(() => {
+    setIsUserView((prev) => !prev);
+  }, []);
 
   const isAdmin = sessionUser?.role === 'admin' && !isUserView;
   const isClassStaff = sessionUser?.role === 'class_staff' && !isUserView;
@@ -497,6 +529,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isStaff,
     isUserView,
     toggleViewMode,
+    refreshUserViewTarget,
+    applyUserViewPermissions,
     isMobileEmulator,
     setIsMobileEmulator,
     accentPreference,
@@ -520,6 +554,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isClassStaff,
     isStaff,
     isUserView,
+    toggleViewMode,
+    refreshUserViewTarget,
+    applyUserViewPermissions,
     isMobileEmulator,
     accentPreference,
     voicePreference,

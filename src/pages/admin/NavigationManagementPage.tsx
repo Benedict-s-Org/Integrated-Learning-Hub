@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigationSettings } from '@/context/NavigationSettingsContext';
+import { ADMIN_USER_VIEW_TARGET, useAuth } from '@/context/AuthContext';
 import { UserProfile } from '@/types';
 import { PREFERRED_DEFAULT_CLASS } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
@@ -23,6 +24,7 @@ import { distinctClassNamesFromUsers, formatClassesLabel, userBelongsToClass } f
 export const NavigationManagementPage: React.FC = () => {
     const navigate = useNavigate();
     const { settings, updateUserPermissions } = useNavigationSettings();
+    const { applyUserViewPermissions, refreshUserViewTarget } = useAuth();
     const [users, setUsers] = useState<UserProfile[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -209,8 +211,25 @@ export const NavigationManagementPage: React.FC = () => {
                 modifiedUsers.forEach(u => {
                     initialPermissionsRef.current[u.id] = u.navigation_permissions ? { ...u.navigation_permissions } : null;
                 });
+                // Keep Switch-to-User (4atest) nav cache in sync with what we just saved
+                modifiedUsers.forEach((u, index) => {
+                    if (results[index]?.status !== 'fulfilled') return;
+                    const uname = (u.username || u.email || '').toLowerCase();
+                    if (uname === ADMIN_USER_VIEW_TARGET.toLowerCase() || uname === '4atest') {
+                        applyUserViewPermissions(u.id, u.navigation_permissions || {});
+                    }
+                });
+                void refreshUserViewTarget();
                 setTimeout(() => setMessage(null), 3000);
             } else if (succeeded > 0) {
+                modifiedUsers.forEach((u, index) => {
+                    if (results[index]?.status !== 'fulfilled') return;
+                    const uname = (u.username || u.email || '').toLowerCase();
+                    if (uname === ADMIN_USER_VIEW_TARGET.toLowerCase() || uname === '4atest') {
+                        applyUserViewPermissions(u.id, u.navigation_permissions || {});
+                    }
+                });
+                void refreshUserViewTarget();
                 setMessage({ text: `Partially successful: ${succeeded} saved, ${failed} failed. Check console for details.`, type: 'error' });
             } else {
                 setMessage({ text: 'Failed to save any permissions. Please try again.', type: 'error' });
