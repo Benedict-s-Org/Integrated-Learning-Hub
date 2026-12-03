@@ -159,6 +159,10 @@ export interface AuthContextType {
   isStaff: boolean;
   isUserView: boolean;
   toggleViewMode: () => void;
+  /** Re-fetch Switch-to-User target (4atest) navigation_permissions／levels from DB. */
+  refreshUserViewTarget: () => Promise<void>;
+  /** Patch in-memory Switch-to-User permissions after Navigation Management save. */
+  applyUserViewPermissions: (userId: string, permissions: Record<string, boolean>) => void;
   isMobileEmulator: boolean;
   setIsMobileEmulator: (val: boolean) => void;
   accentPreference: string;
