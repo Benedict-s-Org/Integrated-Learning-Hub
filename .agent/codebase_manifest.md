@@ -238,6 +238,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
   - **Ease Factor**: Starts at 2.5. Adjusted by bonuses (+0.15 for Easy) or penalties (-0.2 for Hard, -0.3 for Incorrect). Minimum capped at 1.3.
 - **Session Logic**: Uses a **Tiered Selection System** (typically 12 New : 6 Near-Due : 2 Far-Due) to balance novelty with retention.
 - **Master Mode**: Practice mode that skips database recording of performance metrics.
+- **Topics (Classwork-style)**: `spaced_repetition_topics` + set `topic_id`/`sort_order`; My Sets groups cards under collapsible topics with @dnd-kit reorder; collapse state in `localStorage` key `sr-topic-collapsed:{userId}`.
 - **Notion AI Elaboration**: "Elaborate" button in `QuestionCard.tsx` writes a help prompt directly to the source Notion page's `Explanation` property, triggering Notion AI for the teacher.
 - **Persistence**: Active session states (results and progress) are saved to `spaced_repetition_sessions` to allow cross-device resumption.
 

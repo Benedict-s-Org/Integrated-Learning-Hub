@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Plus, Trash2, ChevronDown, ChevronUp, Copy, CheckCircle, AlertCircle, Image as ImageIcon, Sparkles, X, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { ImageGenerationModal } from '../Shared/ImageGenerationModal';
 import { sortQuestionsByEmbeddedNumber } from '../../utils/questionUtils';
+import { SpacedRepetitionTopic } from '../../types';
 
 interface Question {
   question_text: string;
@@ -17,10 +18,18 @@ interface ManualQuestionEntryProps {
   title: string;
   description: string;
   initialQuestions?: Question[];
-  onSave: (questions: Question[], setTitle: string, setDescription: string, notionDatabaseId?: string) => void;
+  onSave: (
+    questions: Question[],
+    setTitle: string,
+    setDescription: string,
+    notionDatabaseId?: string,
+    topicId?: string | null
+  ) => void;
   onCancel: () => void;
   mode?: 'create' | 'edit';
   notionDatabaseId?: string;
+  topics?: SpacedRepetitionTopic[];
+  initialTopicId?: string | null;
 }
 
 export function ManualQuestionEntry({
@@ -31,9 +40,12 @@ export function ManualQuestionEntry({
   onCancel,
   mode = 'create',
   notionDatabaseId,
+  topics = [],
+  initialTopicId = null,
 }: ManualQuestionEntryProps) {
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
+  const [topicId, setTopicId] = useState<string | null>(initialTopicId);
   const [questions, setQuestions] = useState<Question[]>(initialQuestions || [
     {
       question_text: '',
@@ -201,7 +213,7 @@ export function ManualQuestionEntry({
     setIsSaving(true);
     setErrors([]);
     try {
-      await onSave(questions, title, description, notionDatabaseId);
+      await onSave(questions, title, description, notionDatabaseId, topicId);
       // If onSave handles navigation, we might not need to reset isSaving here
       // but if it fails, the catch will handle it.
     } catch (err) {
@@ -243,6 +255,28 @@ export function ManualQuestionEntry({
             rows={2}
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
           />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Topic</label>
+          <select
+            data-ui="SELECT-SR-SET-TOPIC"
+            value={topicId || ''}
+            onChange={(e) => setTopicId(e.target.value ? e.target.value : null)}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow bg-white"
+          >
+            <option value="">Uncategorized</option>
+            {[...topics]
+              .sort((a, b) => a.sort_order - b.sort_order)
+              .map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {topic.title}
+                </option>
+              ))}
+          </select>
+          <p className="mt-1 text-xs text-gray-500">
+            Defaults to Uncategorized. You can also drag sets between topics on My Sets.
+          </p>
         </div>
       </div>
 

@@ -40,6 +40,22 @@
 | `BTN-ACTIVITY-TIMELINE-LOAD-MORE` | Timeline Load More | 時間軸載入更多 | Page size 30 |
 | `LIST-HOMEWORK-DAILY` | Homework daily list | 每日功課列表 | Existing |
 
+## Registry — Spaced Repetition Topics `data-ui`
+
+| Code | English | 中文 | Notes |
+|---|---|---|---|
+| `BTN-SR-CREATE-TOPIC` | Create Topic | 新增主題 | Next to "Your Question Sets" |
+| `SECTION-SR-UNCATEGORIZED` | Uncategorized sets grid | 未分類題庫區 | Hidden when empty; no topic header |
+| `SECTION-SR-TOPIC` | Topic section | 主題區塊 | Collapsible Classwork-style block |
+| `HEADER-SR-TOPIC` | Topic header row | 主題標題列 | Drag handle + title + count + menu |
+| `BTN-SR-TOPIC-TOGGLE` | Expand/collapse topic | 展開／摺疊主題 | Collapse persisted in localStorage |
+| `MENU-SR-TOPIC` | Topic actions menu | 主題操作選單 | Rename / Delete |
+| `BTN-SR-TOPIC-RENAME` | Rename topic | 重新命名主題 | |
+| `BTN-SR-TOPIC-DELETE` | Delete topic | 刪除主題 | Sets move to Uncategorized |
+| `MODAL-SR-TOPIC` | Create/Rename topic modal | 主題建立／重新命名對話框 | |
+| `CARD-SR-SET` | Question set card | 題庫卡片 | Drag between topics / reorder |
+| `SELECT-SR-SET-TOPIC` | Topic dropdown on set form | 題庫主題下拉 | Create/Edit; default Uncategorized |
+
 ## Common workflow
 
 1. Open **User Stats** → **Students**.

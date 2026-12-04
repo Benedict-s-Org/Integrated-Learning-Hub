@@ -376,6 +376,15 @@ export interface LearningQuestion {
   pairs?: { left: string; right: string }[];
 }
 
+export interface SpacedRepetitionTopic {
+  id: string;
+  user_id: string;
+  title: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SpacedRepetitionSet {
   id: string;
   user_id: string;
@@ -385,6 +394,8 @@ export interface SpacedRepetitionSet {
   total_questions: number;
   is_published: boolean;
   notion_database_id?: string | null;
+  topic_id?: string | null;
+  sort_order?: number;
   deleted_at?: string | null;
   created_at: string;
   updated_at: string;
