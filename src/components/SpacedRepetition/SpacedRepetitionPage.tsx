@@ -27,7 +27,7 @@ type PageState =
     }
   }
   | { view: 'learning'; setId: string | string[]; setTitle?: string }
-  | { view: 'edit'; setId: string; initialData: { title: string; description: string; questions: any[] } }
+  | { view: 'edit'; setId: string; initialData: { title: string; description: string; questions: any[]; topic_id?: string | null } }
   | { view: 'analytics' };
 
 interface SpacedRepetitionPageProps {
@@ -53,7 +53,8 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
     saveActiveSession,
     fetchActiveSession,
     clearActiveSession,
-    sets
+    sets,
+    topics,
   } = useSpacedRepetition();
 
   const [state, setState] = useState<PageState>({ view: 'hub' });
@@ -634,7 +635,8 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
         initialData: {
           title: set.title,
           description: set.description || '',
-          questions: questions || []
+          questions: questions || [],
+          topic_id: set.topic_id ?? null,
         }
       });
     } catch (err) {
@@ -648,14 +650,29 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
   const handleUpdateSet = async (
     questionsData: any[],
     title: string,
-    description: string
+    description: string,
+    _notionDatabaseId?: string,
+    topicId?: string | null
   ) => {
     if (state.view !== 'edit') return;
     const setId = state.setId;
 
     try {
-      // 1. Update set metadata
-      await updateSet(setId, { title, description });
+      // 1. Update set metadata (re-append sort_order when topic changes)
+      const nextTopicId = topicId ?? null;
+      const prevTopicId = state.initialData.topic_id ?? null;
+      const updates: { title: string; description: string; topic_id: string | null; sort_order?: number } = {
+        title,
+        description,
+        topic_id: nextTopicId,
+      };
+      if (nextTopicId !== prevTopicId) {
+        const siblings = sets.filter(
+          (s) => s.id !== setId && (s.topic_id || null) === nextTopicId
+        );
+        updates.sort_order = siblings.reduce((max, s) => Math.max(max, s.sort_order ?? 0), -1) + 1;
+      }
+      await updateSet(setId, updates);
 
       // 2. Identify deleted, updated, and new questions
       const existingQuestions = state.initialData.questions;
@@ -711,10 +728,11 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
     questions: any[],
     title: string,
     description: string,
-    notionDatabaseId?: string
+    notionDatabaseId?: string,
+    topicId?: string | null
   ): Promise<void> => {
     try {
-      const setId = await createSet(title, description, 'medium', notionDatabaseId);
+      const setId = await createSet(title, description, 'medium', notionDatabaseId, topicId ?? null);
       if (!setId) {
         throw new Error("Failed to create set ID");
       }
@@ -980,6 +998,8 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
           onSave={handleInternalSaveSet} // Manual entry saves to DB
           onCancel={() => setState({ view: 'createNew' })}
           notionDatabaseId={state.initialImportData?.notionDatabaseId}
+          topics={topics}
+          initialTopicId={null}
         />
       );
     }
@@ -1016,6 +1036,8 @@ export const SpacedRepetitionPage: React.FC<SpacedRepetitionPageProps> = ({
         initialQuestions={state.initialData.questions}
         onSave={handleUpdateSet}
         onCancel={() => setState({ view: 'hub' })}
+        topics={topics}
+        initialTopicId={state.initialData.topic_id ?? null}
       />
     );
   }

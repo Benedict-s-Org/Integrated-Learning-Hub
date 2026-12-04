@@ -1,8 +1,43 @@
-import { useState, useEffect } from 'react';
-import { Plus, BookOpen, BarChart3, Flame, Zap, Play, Trash2, Pencil, RotateCcw, Trash, AlertTriangle, Loader2, RefreshCw, Users, GraduationCap, Star, CalendarDays } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Plus,
+  BookOpen,
+  BarChart3,
+  Flame,
+  Zap,
+  Play,
+  Trash2,
+  RotateCcw,
+  Trash,
+  AlertTriangle,
+  Loader2,
+  RefreshCw,
+  GraduationCap,
+  CalendarDays,
+} from 'lucide-react';
+import {
+  DndContext,
+  DragEndEvent,
+  DragOverEvent,
+  DragStartEvent,
+  PointerSensor,
+  TouchSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  DragOverlay,
+} from '@dnd-kit/core';
+import { arrayMove } from '@dnd-kit/sortable';
 import { SetAssignmentModal } from './SetAssignmentModal';
 import { StudyPlanModal } from './StudyPlanModal';
-import { SpacedRepetitionSet } from '../../types';
+import { TopicModal } from './TopicModal';
+import { QuestionSetCard } from './QuestionSetCard';
+import {
+  UncategorizedSection,
+  TopicSection,
+  TopicListSortable,
+} from './TopicSection';
+import { SpacedRepetitionSet, SpacedRepetitionTopic } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useSpacedRepetition } from '../../context/SpacedRepetitionContext';
 
@@ -14,6 +49,26 @@ interface SpacedRepetitionHubProps {
   onViewSettings: () => void;
   masterModeSetId: string | null;
   setMasterModeSetId: (val: string | null) => void;
+}
+
+const collapsedStorageKey = (userId: string) => `sr-topic-collapsed:${userId}`;
+
+function parseContainerTopicId(id: string): string | null | undefined {
+  if (id === 'container:uncategorized') return null;
+  if (id.startsWith('container:')) return id.slice('container:'.length);
+  return undefined;
+}
+
+function findContainerForSet(
+  setId: string,
+  setsByTopic: Record<string, string[]>,
+  uncategorizedIds: string[]
+): string | null {
+  if (uncategorizedIds.includes(setId)) return null;
+  for (const [topicId, ids] of Object.entries(setsByTopic)) {
+    if (ids.includes(setId)) return topicId;
+  }
+  return null;
 }
 
 export function SpacedRepetitionHub({
@@ -28,6 +83,7 @@ export function SpacedRepetitionHub({
   const { user, isAdmin } = useAuth();
   const {
     sets,
+    topics,
     assignedSets,
     streak,
     cardsDueToday,
@@ -37,20 +93,102 @@ export function SpacedRepetitionHub({
     permanentlyDeleteSet,
     fetchRecycleBin,
     fetchAllData,
-    setAssignmentMap
+    setAssignmentMap,
+    createTopic,
+    renameTopic,
+    deleteTopic,
+    reorderTopics,
+    reorderSetsInContainer,
   } = useSpacedRepetition();
+
   const [recycleBin, setRecycleBin] = useState<SpacedRepetitionSet[]>([]);
   const [view, setView] = useState<'active' | 'assigned' | 'bin'>('active');
   const [confirmingSetId, setConfirmingSetId] = useState<string | null>(null);
-  const [assigningSet, setAssigningSet] = useState<{ id: string, title: string } | null>(null);
+  const [assigningSet, setAssigningSet] = useState<{ id: string; title: string } | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showStudyPlanModal, setShowStudyPlanModal] = useState(false);
+  const [topicModal, setTopicModal] = useState<
+    | { mode: 'create' }
+    | { mode: 'rename'; topicId: string; title: string }
+    | null
+  >(null);
+  const [deletingTopic, setDeletingTopic] = useState<SpacedRepetitionTopic | null>(null);
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+  const [activeDrag, setActiveDrag] = useState<{
+    type: 'set' | 'topic';
+    id: string;
+  } | null>(null);
+
+  // Local ordered containers for optimistic DnD (set IDs only)
+  const [uncategorizedIds, setUncategorizedIds] = useState<string[]>([]);
+  const [setsByTopic, setSetsByTopic] = useState<Record<string, string[]>>({});
+  const [topicOrder, setTopicOrder] = useState<string[]>([]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } })
+  );
 
   useEffect(() => {
     if (user?.id) {
       fetchAllData();
+      try {
+        const raw = localStorage.getItem(collapsedStorageKey(user.id));
+        setCollapsedMap(raw ? JSON.parse(raw) : {});
+      } catch {
+        setCollapsedMap({});
+      }
     }
   }, [user?.id]);
+
+  useEffect(() => {
+    const sortedTopics = [...topics].sort((a, b) => a.sort_order - b.sort_order);
+    setTopicOrder(sortedTopics.map((t) => t.id));
+
+    const byTopic: Record<string, string[]> = {};
+    for (const t of sortedTopics) byTopic[t.id] = [];
+
+    const uncat: { id: string; sort: number }[] = [];
+    const sortedSets = [...sets].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    for (const s of sortedSets) {
+      if (s.topic_id && byTopic[s.topic_id]) {
+        byTopic[s.topic_id].push(s.id);
+      } else if (s.topic_id && !byTopic[s.topic_id]) {
+        // Orphan topic_id (topic deleted race) → uncategorized
+        uncat.push({ id: s.id, sort: s.sort_order ?? 0 });
+      } else {
+        uncat.push({ id: s.id, sort: s.sort_order ?? 0 });
+      }
+    }
+    setSetsByTopic(byTopic);
+    setUncategorizedIds(uncat.sort((a, b) => a.sort - b.sort).map((x) => x.id));
+  }, [sets, topics]);
+
+  const setsById = useMemo(() => {
+    const map: Record<string, SpacedRepetitionSet> = {};
+    for (const s of sets) map[s.id] = s;
+    return map;
+  }, [sets]);
+
+  const topicsById = useMemo(() => {
+    const map: Record<string, SpacedRepetitionTopic> = {};
+    for (const t of topics) map[t.id] = t;
+    return map;
+  }, [topics]);
+
+  const persistCollapsed = useCallback(
+    (next: Record<string, boolean>) => {
+      setCollapsedMap(next);
+      if (user?.id) {
+        localStorage.setItem(collapsedStorageKey(user.id), JSON.stringify(next));
+      }
+    },
+    [user?.id]
+  );
+
+  const toggleCollapsed = (topicId: string) => {
+    persistCollapsed({ ...collapsedMap, [topicId]: !collapsedMap[topicId] });
+  };
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -70,7 +208,6 @@ export function SpacedRepetitionHub({
     if (!confirmingSetId) return;
     try {
       await deleteSet(confirmingSetId);
-      // Context will update sets automatically
       setConfirmingSetId(null);
     } catch (error) {
       console.error('Failed to delete set:', error);
@@ -82,7 +219,7 @@ export function SpacedRepetitionHub({
       const success = await restoreSet(setId);
       if (success) {
         setRecycleBin(recycleBin.filter((s: SpacedRepetitionSet) => s.id !== setId));
-        fetchAllData(); // Refresh active sets via context
+        fetchAllData();
       }
     } catch (error) {
       console.error('Failed to restore set:', error);
@@ -90,7 +227,12 @@ export function SpacedRepetitionHub({
   };
 
   const handlePermanentDelete = async (setId: string) => {
-    if (!window.confirm('Are you sure you want to permanently delete this set? This action cannot be undone.')) return;
+    if (
+      !window.confirm(
+        'Are you sure you want to permanently delete this set? This action cannot be undone.'
+      )
+    )
+      return;
     try {
       const success = await permanentlyDeleteSet(setId);
       if (success) {
@@ -119,6 +261,191 @@ export function SpacedRepetitionHub({
     return remaining > 0 ? remaining : 0;
   };
 
+  const resolveOverContainer = (
+    overId: string,
+    currentSetsByTopic: Record<string, string[]>,
+    currentUncat: string[]
+  ): string | null | undefined => {
+    const asContainer = parseContainerTopicId(overId);
+    if (asContainer !== undefined) return asContainer;
+
+    if (overId.startsWith('topic:')) {
+      return overId.slice('topic:'.length);
+    }
+
+    if (overId.startsWith('set:')) {
+      const setId = overId.slice('set:'.length);
+      return findContainerForSet(setId, currentSetsByTopic, currentUncat);
+    }
+
+    return undefined;
+  };
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const id = String(event.active.id);
+    if (id.startsWith('set:')) {
+      setActiveDrag({ type: 'set', id: id.slice(4) });
+    } else if (id.startsWith('topic:')) {
+      setActiveDrag({ type: 'topic', id: id.slice(6) });
+    }
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event;
+    if (!over) return;
+
+    const activeId = String(active.id);
+    const overId = String(over.id);
+
+    if (!activeId.startsWith('set:')) return;
+    if (overId.startsWith('topic:')) return;
+
+    const activeSetId = activeId.slice(4);
+    const fromContainer = findContainerForSet(activeSetId, setsByTopic, uncategorizedIds);
+    const toContainer = resolveOverContainer(overId, setsByTopic, uncategorizedIds);
+    if (toContainer === undefined) return;
+    if (fromContainer === toContainer) return;
+
+    let nextUncat = [...uncategorizedIds];
+    const nextByTopic: Record<string, string[]> = Object.fromEntries(
+      Object.entries(setsByTopic).map(([k, v]) => [k, [...v]])
+    );
+
+    if (fromContainer === null) {
+      nextUncat = nextUncat.filter((id) => id !== activeSetId);
+    } else {
+      nextByTopic[fromContainer] = (nextByTopic[fromContainer] || []).filter(
+        (id) => id !== activeSetId
+      );
+    }
+
+    const overSetId = overId.startsWith('set:') ? overId.slice(4) : null;
+    if (toContainer === null) {
+      if (overSetId && nextUncat.includes(overSetId)) {
+        const idx = nextUncat.indexOf(overSetId);
+        nextUncat.splice(idx, 0, activeSetId);
+      } else {
+        nextUncat.push(activeSetId);
+      }
+    } else {
+      const list = nextByTopic[toContainer] || [];
+      if (overSetId && list.includes(overSetId)) {
+        const idx = list.indexOf(overSetId);
+        list.splice(idx, 0, activeSetId);
+      } else {
+        list.push(activeSetId);
+      }
+      nextByTopic[toContainer] = list;
+    }
+
+    setUncategorizedIds(nextUncat);
+    setSetsByTopic(nextByTopic);
+  };
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveDrag(null);
+    if (!over) return;
+
+    const activeId = String(active.id);
+    const overId = String(over.id);
+
+    // Topic reorder
+    if (activeId.startsWith('topic:')) {
+      const activeTopicId = activeId.slice(6);
+      let overTopicId: string | null = null;
+      if (overId.startsWith('topic:')) overTopicId = overId.slice(6);
+      else if (overId.startsWith('container:') && overId !== 'container:uncategorized') {
+        overTopicId = overId.slice('container:'.length);
+      } else if (overId.startsWith('set:')) {
+        const setId = overId.slice(4);
+        overTopicId = findContainerForSet(setId, setsByTopic, uncategorizedIds);
+      }
+      if (!overTopicId || activeTopicId === overTopicId) return;
+
+      const oldIndex = topicOrder.indexOf(activeTopicId);
+      const newIndex = topicOrder.indexOf(overTopicId);
+      if (oldIndex < 0 || newIndex < 0) return;
+
+      const nextOrder = arrayMove(topicOrder, oldIndex, newIndex);
+      setTopicOrder(nextOrder);
+      await reorderTopics(nextOrder);
+      return;
+    }
+
+    // Set reorder / move
+    if (!activeId.startsWith('set:')) return;
+    const activeSetId = activeId.slice(4);
+
+    const container = findContainerForSet(activeSetId, setsByTopic, uncategorizedIds);
+    const overContainer = resolveOverContainer(overId, setsByTopic, uncategorizedIds);
+    const targetContainer = overContainer === undefined ? container : overContainer;
+
+    let nextUncat = [...uncategorizedIds];
+    const nextByTopic: Record<string, string[]> = Object.fromEntries(
+      Object.entries(setsByTopic).map(([k, v]) => [k, [...v]])
+    );
+
+    // Ensure active is in target list first (handleDragOver may have moved it)
+    const sourceList =
+      container === null ? nextUncat : nextByTopic[container || ''] || [];
+    if (container !== targetContainer) {
+      if (container === null) {
+        nextUncat = nextUncat.filter((id) => id !== activeSetId);
+      } else if (container) {
+        nextByTopic[container] = (nextByTopic[container] || []).filter(
+          (id) => id !== activeSetId
+        );
+      }
+      const dest =
+        targetContainer === null
+          ? nextUncat
+          : nextByTopic[targetContainer] || (nextByTopic[targetContainer] = []);
+      if (!dest.includes(activeSetId)) dest.push(activeSetId);
+      if (targetContainer === null) nextUncat = dest;
+    }
+
+    const list =
+      targetContainer === null
+        ? [...nextUncat]
+        : [...(nextByTopic[targetContainer] || [])];
+
+    const oldIndex = list.indexOf(activeSetId);
+    let newIndex = oldIndex;
+    if (overId.startsWith('set:')) {
+      const overSetId = overId.slice(4);
+      newIndex = list.indexOf(overSetId);
+    } else {
+      newIndex = list.length - 1;
+    }
+
+    if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
+      const reordered = arrayMove(list, oldIndex, newIndex);
+      if (targetContainer === null) {
+        nextUncat = reordered;
+      } else {
+        nextByTopic[targetContainer] = reordered;
+      }
+    } else if (targetContainer === null) {
+      nextUncat = list;
+    } else {
+      nextByTopic[targetContainer] = list;
+    }
+
+    setUncategorizedIds(nextUncat);
+    setSetsByTopic(nextByTopic);
+
+    // Persist all touched containers (source + target)
+    const containersToPersist = new Set<string | null>([container, targetContainer]);
+    for (const c of containersToPersist) {
+      const ordered = c === null ? nextUncat : nextByTopic[c] || [];
+      await reorderSetsInContainer(c, ordered);
+    }
+
+    // Silence unused
+    void sourceList;
+  };
+
   if (contextLoading && sets.length === 0) {
     return (
       <div className="min-h-full flex items-center justify-center">
@@ -130,12 +457,30 @@ export function SpacedRepetitionHub({
     );
   }
 
+  const activeSetForOverlay =
+    activeDrag?.type === 'set' ? setsById[activeDrag.id] : null;
+
+  const gridCardProps = {
+    isAdmin,
+    setAssignmentMap,
+    masterModeSetId,
+    setMasterModeSetId,
+    onPractice: (setId: string, title: string) => onStartLearning(setId, title),
+    onAssign: (setId: string, title: string) => setAssigningSet({ id: setId, title }),
+    onEdit: (setId: string) => onEditSet(setId),
+    onDelete: (setId: string) => handleDelete(setId),
+  };
+
   return (
     <div className="min-h-full bg-gradient-to-b from-blue-50 to-white p-4 md:p-6">
       <div className="max-w-6xl mx-auto">
         <div className="mb-6 md:mb-8">
-          <h1 className="text-2xl md:text-4xl font-bold text-gray-900 mb-2">Spaced Repetition Learning</h1>
-          <p className="text-sm md:text-base text-gray-600">Master material using scientifically-proven spacing intervals</p>
+          <h1 className="text-2xl md:text-4xl font-bold text-gray-900 mb-2">
+            Spaced Repetition Learning
+          </h1>
+          <p className="text-sm md:text-base text-gray-600">
+            Master material using scientifically-proven spacing intervals
+          </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
@@ -231,7 +576,9 @@ export function SpacedRepetitionHub({
           <button
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className={`flex items-center justify-center px-6 py-3 bg-white border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 transition-colors w-full sm:w-auto ${isRefreshing ? 'opacity-50' : ''}`}
+            className={`flex items-center justify-center px-6 py-3 bg-white border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 transition-colors w-full sm:w-auto ${
+              isRefreshing ? 'opacity-50' : ''
+            }`}
           >
             <RefreshCw className={`w-5 h-5 mr-2 ${isRefreshing ? 'animate-spin' : ''}`} />
             Refresh
@@ -242,7 +589,8 @@ export function SpacedRepetitionHub({
           <div className="mb-8 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg">
             <h3 className="font-bold text-gray-900 mb-2 font-display">Time to Review!</h3>
             <p className="text-gray-700 mb-4">
-              You have {cardsDueToday} card{cardsDueToday !== 1 ? 's' : ''} ready for review today.
+              You have {cardsDueToday} card{cardsDueToday !== 1 ? 's' : ''} ready for review
+              today.
             </p>
             <button
               onClick={() => onStartLearning()}
@@ -256,19 +604,21 @@ export function SpacedRepetitionHub({
         <div className="flex border-b border-gray-200 mb-6">
           <button
             onClick={() => toggleView('active')}
-            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${view === 'active'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
+            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${
+              view === 'active'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
           >
             My Sets
           </button>
           <button
             onClick={() => toggleView('assigned')}
-            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${view === 'assigned'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
+            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${
+              view === 'assigned'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
           >
             <div className="flex items-center gap-2">
               Assigned to Me
@@ -281,22 +631,40 @@ export function SpacedRepetitionHub({
           </button>
           <button
             onClick={() => toggleView('bin')}
-            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${view === 'bin'
-              ? 'border-blue-600 text-blue-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700'
-              }`}
+            className={`px-4 py-2 font-medium text-sm transition-colors border-b-2 ${
+              view === 'bin'
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
           >
             Recycle Bin
           </button>
         </div>
 
         <div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-4">
-            {view === 'active' ? 'Your Question Sets' : view === 'assigned' ? 'Assigned to You' : 'Recycle Bin'}
-          </h2>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
+            <h2 className="text-2xl font-bold text-gray-900">
+              {view === 'active'
+                ? 'Your Question Sets'
+                : view === 'assigned'
+                  ? 'Assigned to You'
+                  : 'Recycle Bin'}
+            </h2>
+            {view === 'active' && (
+              <button
+                type="button"
+                data-ui="BTN-SR-CREATE-TOPIC"
+                onClick={() => setTopicModal({ mode: 'create' })}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white border border-blue-600 text-blue-600 rounded-lg font-semibold hover:bg-blue-50 transition-colors w-full sm:w-auto"
+              >
+                <Plus className="w-4 h-4" />
+                Create Topic
+              </button>
+            )}
+          </div>
 
           {view === 'active' ? (
-            sets.length === 0 ? (
+            sets.length === 0 && topics.length === 0 ? (
               <div className="bg-white rounded-lg shadow p-12 text-center">
                 <BookOpen className="w-12 h-12 mx-auto text-gray-400 mb-4" />
                 <p className="text-gray-600 mb-4">No question sets yet.</p>
@@ -308,102 +676,71 @@ export function SpacedRepetitionHub({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {sets.map((set: SpacedRepetitionSet) => (
-                  <div
-                    key={set.id}
-                    className="bg-white rounded-lg shadow hover:shadow-lg transition-shadow p-6 flex flex-col"
-                  >
-                    <div className="flex-1">
-                      <h3 className="font-bold text-gray-900 mb-2 line-clamp-2">{set.title}</h3>
-                      {set.description && (
-                        <p className="text-sm text-gray-600 mb-3 line-clamp-2">{set.description}</p>
-                      )}
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCorners}
+                onDragStart={handleDragStart}
+                onDragOver={handleDragOver}
+                onDragEnd={handleDragEnd}
+              >
+                <UncategorizedSection
+                  sets={uncategorizedIds.map((id) => setsById[id]).filter(Boolean)}
+                  {...gridCardProps}
+                />
 
-                      <div className="flex items-center justify-between text-sm text-gray-500 mb-2">
-                        <span>{set.total_questions} questions</span>
-                        <span className="px-2 py-1 bg-gray-100 rounded text-xs font-medium">
-                          {set.difficulty}
-                        </span>
-                      </div>
+                <TopicListSortable
+                  topics={topicOrder.map((id) => topicsById[id]).filter(Boolean)}
+                >
+                  {topicOrder.map((topicId) => {
+                    const topic = topicsById[topicId];
+                    if (!topic) return null;
+                    const topicSets = (setsByTopic[topicId] || [])
+                      .map((id) => setsById[id])
+                      .filter(Boolean)
+                      .map((s) => ({ ...s, topic_id: topicId }));
+                    return (
+                      <TopicSection
+                        key={topic.id}
+                        topic={topic}
+                        sets={topicSets}
+                        collapsed={!!collapsedMap[topic.id]}
+                        onToggleCollapsed={() => toggleCollapsed(topic.id)}
+                        onRenameTopic={() =>
+                          setTopicModal({
+                            mode: 'rename',
+                            topicId: topic.id,
+                            title: topic.title,
+                          })
+                        }
+                        onDeleteTopic={() => setDeletingTopic(topic)}
+                        {...gridCardProps}
+                      />
+                    );
+                  })}
+                </TopicListSortable>
 
-                      {/* Assigned Students */}
-                      {isAdmin && setAssignmentMap[set.id] && setAssignmentMap[set.id].students.length > 0 && (
-                        <div className="mb-2 p-2 bg-indigo-50 rounded-lg border border-indigo-100">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            <Users className="w-3.5 h-3.5 text-indigo-600" />
-                            <span className="text-xs font-semibold text-indigo-700">
-                              Assigned to {setAssignmentMap[set.id].students.length} student{setAssignmentMap[set.id].students.length !== 1 ? 's' : ''}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {setAssignmentMap[set.id].students.map(s => (
-                              <span
-                                key={s.id}
-                                className="text-[10px] px-1.5 py-0.5 bg-white border border-indigo-200 rounded-full text-indigo-700 font-medium truncate max-w-[120px]"
-                                title={s.display_name}
-                              >
-                                {s.display_name}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                <DragOverlay>
+                  {activeSetForOverlay ? (
+                    <div className="opacity-90 scale-[1.02]">
+                      <QuestionSetCard
+                        set={activeSetForOverlay}
+                        isAdmin={isAdmin}
+                        assignmentInfo={setAssignmentMap[activeSetForOverlay.id]}
+                        masterModeSetId={masterModeSetId}
+                        setMasterModeSetId={setMasterModeSetId}
+                        onPractice={() => {}}
+                        onEdit={() => {}}
+                        onDelete={() => {}}
+                        isDragging
+                      />
                     </div>
-
-                    {isAdmin && (
-                      <div className="mb-4 p-2 bg-blue-50/50 rounded-lg border border-blue-100 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <Star size={14} className={masterModeSetId === set.id ? "text-blue-600 fill-blue-600" : "text-gray-400"} />
-                          <span className="text-[10px] font-bold text-gray-700 uppercase tracking-tight">Master Mode</span>
-                        </div>
-                        <button
-                          onClick={() => setMasterModeSetId(masterModeSetId === set.id ? null : set.id)}
-                          className={`relative inline-flex h-4 w-8 items-center rounded-full transition-all focus:outline-none ${masterModeSetId === set.id ? 'bg-blue-600' : 'bg-gray-200'
-                            }`}
-                        >
-                          <span
-                            className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${masterModeSetId === set.id ? 'translate-x-4' : 'translate-x-1'
-                              }`}
-                          />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2 mt-auto">
-                      <button
-                        onClick={() => onStartLearning(set.id, set.title)}
-                        className="flex-1 px-3 py-2 bg-blue-600 text-white rounded font-semibold hover:bg-blue-700 transition-colors text-sm"
-                      >
-                        Practice
-                      </button>
-                      {isAdmin && (
-                        <button
-                          onClick={() => setAssigningSet({ id: set.id, title: set.title })}
-                          className="p-2 text-indigo-600 hover:bg-indigo-50 rounded transition-colors"
-                          title="Assign to Students"
-                        >
-                          <Users className="w-5 h-5" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => onEditSet(set.id)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                        title="Edit Set"
-                      >
-                        <Pencil className="w-5 h-5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(set.id)}
-                        className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors"
-                        title="Delete Set"
-                      >
-                        <Trash2 className="w-5 h-5" />
-                      </button>
+                  ) : activeDrag?.type === 'topic' && topicsById[activeDrag.id] ? (
+                    <div className="bg-white border border-gray-200 rounded-lg px-4 py-3 shadow-lg font-bold text-gray-900">
+                      {topicsById[activeDrag.id].title}
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ) : null}
+                </DragOverlay>
+              </DndContext>
             )
           ) : view === 'assigned' ? (
             assignedSets.length === 0 ? (
@@ -426,7 +763,9 @@ export function SpacedRepetitionHub({
                         </span>
                       </div>
                       {set.description && (
-                        <p className="text-sm text-gray-600 mb-3 line-clamp-2">{set.description}</p>
+                        <p className="text-sm text-gray-600 mb-3 line-clamp-2">
+                          {set.description}
+                        </p>
                       )}
 
                       <div className="flex items-center justify-between text-sm text-gray-500 mb-4">
@@ -448,96 +787,137 @@ export function SpacedRepetitionHub({
                 ))}
               </div>
             )
+          ) : recycleBin.length === 0 ? (
+            <div className="bg-white rounded-lg shadow p-12 text-center text-gray-500">
+              <Trash2 className="w-12 h-12 mx-auto mb-4 opacity-20" />
+              <p>Recycle bin is empty.</p>
+            </div>
           ) : (
-            recycleBin.length === 0 ? (
-              <div className="bg-white rounded-lg shadow p-12 text-center text-gray-500">
-                <Trash2 className="w-12 h-12 mx-auto mb-4 opacity-20" />
-                <p>Recycle bin is empty.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {recycleBin.map((set: SpacedRepetitionSet) => (
-                  <div key={set.id} className="bg-white rounded-lg shadow p-6 opacity-75 grayscale-[0.5]">
-                    <h3 className="font-bold text-gray-900 mb-2 line-clamp-2">{set.title}</h3>
-                    <div className="text-xs text-orange-600 font-medium mb-4 flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
-                      Expires in {getDaysUntilDeletion(set.deleted_at)} days
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => handleRestore(set.id)}
-                        className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-green-600 text-white rounded font-semibold hover:bg-green-700 transition-colors text-sm"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                        Restore
-                      </button>
-                      <button
-                        onClick={() => handlePermanentDelete(set.id)}
-                        className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors"
-                        title="Delete Permanently"
-                      >
-                        <Trash className="w-5 h-5" />
-                      </button>
-                    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {recycleBin.map((set: SpacedRepetitionSet) => (
+                <div
+                  key={set.id}
+                  className="bg-white rounded-lg shadow p-6 opacity-75 grayscale-[0.5]"
+                >
+                  <h3 className="font-bold text-gray-900 mb-2 line-clamp-2">{set.title}</h3>
+                  <div className="text-xs text-orange-600 font-medium mb-4 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />
+                    Expires in {getDaysUntilDeletion(set.deleted_at)} days
                   </div>
-                ))}
-              </div>
-            )
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleRestore(set.id)}
+                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-green-600 text-white rounded font-semibold hover:bg-green-700 transition-colors text-sm"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Restore
+                    </button>
+                    <button
+                      onClick={() => handlePermanentDelete(set.id)}
+                      className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors"
+                      title="Delete Permanently"
+                    >
+                      <Trash className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Confirmation Modal */}
-      {
-        confirmingSetId && (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl max-w-sm w-full p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
-              <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mb-4">
-                <Trash2 className="w-6 h-6 text-red-600" />
-              </div>
-              <h3 className="text-xl font-bold text-gray-900 mb-2">Delete this set?</h3>
-              <p className="text-gray-600 mb-6">
-                This set will be moved to the Recycle Bin for 7 days before being permanently deleted.
-              </p>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setConfirmingSetId(null)}
-                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={confirmDelete}
-                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors"
-                >
-                  Delete
-                </button>
-              </div>
+      {confirmingSetId && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-sm w-full p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mb-4">
+              <Trash2 className="w-6 h-6 text-red-600" />
+            </div>
+            <h3 className="text-xl font-bold text-gray-900 mb-2">Delete this set?</h3>
+            <p className="text-gray-600 mb-6">
+              This set will be moved to the Recycle Bin for 7 days before being permanently
+              deleted.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmingSetId(null)}
+                className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors"
+              >
+                Delete
+              </button>
             </div>
           </div>
-        )
-      }
+        </div>
+      )}
 
-      {/* Assignment Modal */}
-      {
-        assigningSet && (
-          <SetAssignmentModal
-            setId={assigningSet.id}
-            setTitle={assigningSet.title}
-            onClose={() => setAssigningSet(null)}
-          />
-        )
-      }
+      {deletingTopic && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-sm w-full p-6 shadow-2xl">
+            <h3 className="text-xl font-bold text-gray-900 mb-2">Delete this topic?</h3>
+            <p className="text-gray-600 mb-6">
+              Question sets in &ldquo;{deletingTopic.title}&rdquo; will move to Uncategorized.
+              Sets themselves will not be deleted.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setDeletingTopic(null)}
+                className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-semibold hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  await deleteTopic(deletingTopic.id);
+                  setDeletingTopic(null);
+                }}
+                className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700"
+              >
+                Delete Topic
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-      {/* Study Plan Modal */}
+      {assigningSet && (
+        <SetAssignmentModal
+          setId={assigningSet.id}
+          setTitle={assigningSet.title}
+          onClose={() => setAssigningSet(null)}
+        />
+      )}
+
       {showStudyPlanModal && (
         <StudyPlanModal
           onClose={() => setShowStudyPlanModal(false)}
           onStartStudyPlan={(setIds) => {
-            onStartLearning(setIds, "Study Plan Practice");
+            onStartLearning(setIds, 'Study Plan Practice');
           }}
         />
       )}
-    </div >
+
+      {topicModal && (
+        <TopicModal
+          mode={topicModal.mode}
+          initialTitle={topicModal.mode === 'rename' ? topicModal.title : ''}
+          onClose={() => setTopicModal(null)}
+          onSubmit={async (title) => {
+            if (topicModal.mode === 'create') {
+              const id = await createTopic(title);
+              if (!id) throw new Error('create failed');
+            } else {
+              const ok = await renameTopic(topicModal.topicId, title);
+              if (!ok) throw new Error('rename failed');
+            }
+          }}
+        />
+      )}
+    </div>
   );
 }

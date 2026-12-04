@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { SpacedRepetitionSet, SpacedRepetitionQuestion, SpacedRepetitionSchedule, UserStreak, UserAchievement, SpacedRepetitionSessionState, SpacedRepetitionStudyPlan, StudyPlanAssignment } from '../types';
+import { SpacedRepetitionSet, SpacedRepetitionTopic, SpacedRepetitionQuestion, SpacedRepetitionSchedule, UserStreak, UserAchievement, SpacedRepetitionSessionState, SpacedRepetitionStudyPlan, StudyPlanAssignment } from '../types';
 import { supabase } from '../lib/supabase';
 import { calculateNextReview, getQualityRatingFromCorrectness, initializeSchedule, getAchievementUnlocked } from '../utils/spacedRepetitionAlgorithm';
 
@@ -15,6 +15,7 @@ export interface SetAssignmentInfo {
 
 interface SpacedRepetitionContextType {
   sets: SpacedRepetitionSet[];
+  topics: SpacedRepetitionTopic[];
   currentSet: SpacedRepetitionSet | null;
   questions: SpacedRepetitionQuestion[];
   schedules: SpacedRepetitionSchedule[];
@@ -31,7 +32,8 @@ interface SpacedRepetitionContextType {
     title: string,
     description: string,
     difficulty: string,
-    notion_database_id?: string
+    notion_database_id?: string,
+    topic_id?: string | null
   ) => Promise<string | null>;
   addQuestions: (setId: string, questions: any[]) => Promise<boolean>;
   updateSet: (setId: string, updates: Partial<SpacedRepetitionSet>) => Promise<boolean>;
@@ -57,6 +59,11 @@ interface SpacedRepetitionContextType {
   createStudyPlanTemplate: (title: string, setIds: string[], targetDate: string, strategy: 'balanced' | 'sequential') => Promise<SpacedRepetitionStudyPlan | null>;
   assignStudyPlan: (planId: string, userIds: string[]) => Promise<boolean>;
   deleteStudyPlanTemplate: (planId: string) => Promise<boolean>;
+  createTopic: (title: string) => Promise<string | null>;
+  renameTopic: (topicId: string, title: string) => Promise<boolean>;
+  deleteTopic: (topicId: string) => Promise<boolean>;
+  reorderTopics: (orderedIds: string[]) => Promise<boolean>;
+  reorderSetsInContainer: (topicId: string | null, orderedSetIds: string[]) => Promise<boolean>;
 }
 
 const SpacedRepetitionContextInstance = createContext<SpacedRepetitionContextType | undefined>(undefined);
@@ -68,6 +75,7 @@ interface SpacedRepetitionProviderProps {
 
 export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> = ({ children, userId }) => {
   const [sets, setSets] = useState<SpacedRepetitionSet[]>([]);
+  const [topics, setTopics] = useState<SpacedRepetitionTopic[]>([]);
   const [currentSet, setCurrentSet] = useState<SpacedRepetitionSet | null>(null);
   const [questions, setQuestions] = useState<SpacedRepetitionQuestion[]>([]);
   const [schedules, setSchedules] = useState<SpacedRepetitionSchedule[]>([]);
@@ -93,8 +101,9 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
 
     try {
       setLoading(true);
-      const [setsRes, streakRes, achievementsRes, cardsDueRes, assignedRes, templatesRes, assignmentRes] = await Promise.all([
-        ((supabase as any).from('spaced_repetition_sets').select('*') as any).eq('user_id', userId).is('deleted_at', null),
+      const [setsRes, topicsRes, streakRes, achievementsRes, cardsDueRes, assignedRes, templatesRes, assignmentRes] = await Promise.all([
+        ((supabase as any).from('spaced_repetition_sets').select('*') as any).eq('user_id', userId).is('deleted_at', null).order('sort_order', { ascending: true }),
+        ((supabase as any).from('spaced_repetition_topics').select('*') as any).eq('user_id', userId).order('sort_order', { ascending: true }),
         ((supabase as any).from('user_streaks').select('*') as any).eq('user_id', userId).maybeSingle(),
         ((supabase as any).from('user_achievements').select('*') as any).eq('user_id', userId),
         (supabase as any).rpc('get_cards_due_today', { p_user_id: userId }),
@@ -106,9 +115,13 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
       if (assignedRes.error) {
         console.error('DEBUG: Error fetching assigned sets:', assignedRes.error);
       }
+      if (topicsRes.error) {
+        console.error('DEBUG: Error fetching topics:', topicsRes.error);
+      }
 
       const fetchedSets = (setsRes.data || []) as unknown as SpacedRepetitionSet[];
       setSets(fetchedSets);
+      setTopics((topicsRes.data || []) as unknown as SpacedRepetitionTopic[]);
       setStreak(streakRes.data as unknown as UserStreak | null);
       setAchievements((achievementsRes.data || []) as unknown as UserAchievement[]);
       setCardsDueToday(cardsDueRes.data || 0);
@@ -178,11 +191,16 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
     title: string,
     description: string,
     difficulty: string,
-    notion_database_id?: string
+    notion_database_id?: string,
+    topic_id?: string | null
   ): Promise<string | null> => {
     if (!userId) return null;
 
     try {
+      const normalizedTopicId = topic_id || null;
+      const siblingSets = sets.filter((s) => (s.topic_id || null) === normalizedTopicId);
+      const nextSortOrder = siblingSets.reduce((max, s) => Math.max(max, s.sort_order ?? 0), -1) + 1;
+
       const { data, error } = await ((supabase as any)
         .from('spaced_repetition_sets')
         .insert({
@@ -191,6 +209,8 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
           description,
           difficulty,
           notion_database_id: notion_database_id || null,
+          topic_id: normalizedTopicId,
+          sort_order: nextSortOrder,
           total_questions: 0,
           is_published: false,
         } as any) as any)
@@ -200,7 +220,7 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
       if (error) throw error;
 
       const newSet = data as unknown as SpacedRepetitionSet;
-      setSets([...sets, newSet]);
+      setSets((prev) => [...prev, newSet]);
       return newSet.id;
     } catch (error) {
       console.error('Failed to create set:', error);
@@ -894,10 +914,156 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
     }
   };
 
+  const createTopic = async (title: string): Promise<string | null> => {
+    if (!userId) return null;
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+
+    try {
+      const nextSortOrder = topics.reduce((max, t) => Math.max(max, t.sort_order ?? 0), -1) + 1;
+      const { data, error } = await ((supabase as any)
+        .from('spaced_repetition_topics')
+        .insert({
+          user_id: userId,
+          title: trimmed,
+          sort_order: nextSortOrder,
+        } as any) as any)
+        .select()
+        .single();
+
+      if (error) throw error;
+      const newTopic = data as unknown as SpacedRepetitionTopic;
+      setTopics((prev) => [...prev, newTopic].sort((a, b) => a.sort_order - b.sort_order));
+      return newTopic.id;
+    } catch (error) {
+      console.error('Failed to create topic:', error);
+      return null;
+    }
+  };
+
+  const renameTopic = async (topicId: string, title: string): Promise<boolean> => {
+    const trimmed = title.trim();
+    if (!trimmed) return false;
+
+    const previous = topics;
+    setTopics((prev) => prev.map((t) => (t.id === topicId ? { ...t, title: trimmed } : t)));
+
+    try {
+      const { error } = await ((supabase as any)
+        .from('spaced_repetition_topics')
+        .update({ title: trimmed, updated_at: new Date().toISOString() } as any) as any)
+        .eq('id', topicId);
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error('Failed to rename topic:', error);
+      setTopics(previous);
+      return false;
+    }
+  };
+
+  const deleteTopic = async (topicId: string): Promise<boolean> => {
+    const previousTopics = topics;
+    const previousSets = sets;
+
+    setTopics((prev) => prev.filter((t) => t.id !== topicId));
+    setSets((prev) =>
+      prev.map((s) => (s.topic_id === topicId ? { ...s, topic_id: null } : s))
+    );
+
+    try {
+      const { error } = await (supabase as any)
+        .from('spaced_repetition_topics')
+        .delete()
+        .eq('id', topicId);
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error('Failed to delete topic:', error);
+      setTopics(previousTopics);
+      setSets(previousSets);
+      return false;
+    }
+  };
+
+  const reorderTopics = async (orderedIds: string[]): Promise<boolean> => {
+    const previous = topics;
+    const nextTopics = orderedIds
+      .map((id, index) => {
+        const topic = topics.find((t) => t.id === id);
+        return topic ? { ...topic, sort_order: index } : null;
+      })
+      .filter(Boolean) as SpacedRepetitionTopic[];
+
+    setTopics(nextTopics);
+
+    try {
+      await Promise.all(
+        orderedIds.map((id, index) =>
+          ((supabase as any)
+            .from('spaced_repetition_topics')
+            .update({ sort_order: index, updated_at: new Date().toISOString() } as any) as any)
+            .eq('id', id)
+        )
+      );
+      return true;
+    } catch (error) {
+      console.error('Failed to reorder topics:', error);
+      setTopics(previous);
+      return false;
+    }
+  };
+
+  const reorderSetsInContainer = async (
+    topicId: string | null,
+    orderedSetIds: string[]
+  ): Promise<boolean> => {
+    const previous = sets;
+    const orderMap = new Map(orderedSetIds.map((id, index) => [id, index]));
+
+    setSets((prev) =>
+      prev
+        .map((s) => {
+          if (!orderMap.has(s.id)) return s;
+          return {
+            ...s,
+            topic_id: topicId,
+            sort_order: orderMap.get(s.id) ?? 0,
+          };
+        })
+        .sort((a, b) => {
+          const topicCmp = String(a.topic_id || '').localeCompare(String(b.topic_id || ''));
+          if (topicCmp !== 0) return topicCmp;
+          return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        })
+    );
+
+    try {
+      await Promise.all(
+        orderedSetIds.map((id, index) =>
+          ((supabase as any)
+            .from('spaced_repetition_sets')
+            .update({
+              topic_id: topicId,
+              sort_order: index,
+              updated_at: new Date().toISOString(),
+            } as any) as any)
+            .eq('id', id)
+        )
+      );
+      return true;
+    } catch (error) {
+      console.error('Failed to reorder sets:', error);
+      setSets(previous);
+      return false;
+    }
+  };
+
   return (
     <SpacedRepetitionContextInstance.Provider
       value={{
         sets,
+        topics,
         currentSet,
         questions,
         schedules,
@@ -934,6 +1100,11 @@ export const SpacedRepetitionProvider: React.FC<SpacedRepetitionProviderProps> =
         createStudyPlanTemplate,
         assignStudyPlan,
         deleteStudyPlanTemplate,
+        createTopic,
+        renameTopic,
+        deleteTopic,
+        reorderTopics,
+        reorderSetsInContainer,
       }}
     >
       {children}
