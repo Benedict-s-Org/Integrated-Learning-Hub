@@ -73,8 +73,8 @@ These functions use `search_path = public, pg_temp`:
 
 - `get_user_saved_contents_count(user_uuid uuid)`
 - `get_user_progress_summary(target_user_id uuid)`
-- `get_spelling_rankings()`
-- `get_proofreading_rankings()`
+- `get_spelling_rankings()` — leaderboard from `spelling_practice_results` (uses `users.classes[]`; returns text `class`)
+- `get_proofreading_rankings()` — leaderboard from `proofreading_practice_results` (uses `users.classes[]`; returns text `class`)
 - `get_class_analytics_summary(date_from timestamptz, date_to timestamptz)`
 - `get_all_students_performance()`
 - `get_student_detailed_analytics(target_user_id uuid)`
