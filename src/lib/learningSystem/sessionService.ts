@@ -427,6 +427,11 @@ export async function startLearningSystemSession(params: {
   gradeKeyOverride?: LearningSystemGradeKey | null;
   assignmentId?: string | null;
   rng?: () => number;
+  /**
+   * After finishing a set, advance must not resume the set that was just completed
+   * (or any leftover in_progress orphan). Always compose the next set.
+   */
+  skipResume?: boolean;
 }): Promise<BuiltLsSession> {
   const gradeKey =
     params.gradeKeyOverride ?? parseLearningSystemGradeKey(params.className ?? null);
@@ -441,12 +446,14 @@ export async function startLearningSystemSession(params: {
     throw new Error(`Unsupported grade key: ${gradeKey}`);
   }
 
-  const resumed = await tryResumeActiveSession({
-    userId: params.userId,
-    assignmentId: params.assignmentId ?? null,
-    gradeKey,
-  });
-  if (resumed) return resumed;
+  if (!params.skipResume) {
+    const resumed = await tryResumeActiveSession({
+      userId: params.userId,
+      assignmentId: params.assignmentId ?? null,
+      gradeKey,
+    });
+    if (resumed) return resumed;
+  }
 
   await abandonInProgressSets({
     userId: params.userId,

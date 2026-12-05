@@ -97,6 +97,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
   const [resumedBanner, setResumedBanner] = useState(false);
   const autoStartedRef = React.useRef(false);
   const submittingRef = React.useRef(false);
+  const advancingRef = React.useRef(false);
   const resumeSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const current: LsSessionQuestion | null = session?.questions[index] ?? null;
@@ -158,7 +159,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
     [session?.setId]
   );
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (opts?: { skipResume?: boolean }) => {
     if (!user?.id) {
       setError('You must be signed in to practice.');
       setPhase('error');
@@ -173,6 +174,7 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
         // Always pass an explicit grade so missing class metadata cannot block practice.
         gradeKeyOverride: gradeKey,
         assignmentId: assignmentId ?? null,
+        skipResume: Boolean(opts?.skipResume),
       });
       if (built.questions.length === 0) {
         throw new Error(
@@ -418,8 +420,13 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
   }, [user, session, revealed, pageAnswers, startedAt, savedScores, persistResumeState]);
 
   const goNext = useCallback(async () => {
-    if (!session || !user?.id) return;
+    if (!session || !user?.id || advancingRef.current) return;
     if (session.mode === 'concept_check' || index + 1 >= session.questions.length) {
+      advancingRef.current = true;
+      if (resumeSaveTimerRef.current) {
+        clearTimeout(resumeSaveTimerRef.current);
+        resumeSaveTimerRef.current = null;
+      }
       try {
         const finalResults = results;
         const fin = await finalizeLearningSystemSet({
@@ -454,13 +461,19 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
           session.conceptProgress != null &&
           session.conceptProgress.setIndex + 1 < session.conceptProgress.setCount;
         if (moreSets) {
-          await start();
+          // Must skip resume: otherwise tryResume reloads the set we just finished.
+          await start({ skipResume: true });
           return;
         }
-      } catch (err) {
+        setPhase('summary');
+      } catch (err: any) {
         console.error(err);
+        // Stay on the revealed page so Next / Finish remains available to retry.
+        setError(err?.message || 'Could not finish this set. Please try Next again.');
+        setPhase('revealed');
+      } finally {
+        advancingRef.current = false;
       }
-      setPhase('summary');
       return;
     }
     setIndex((i) => i + 1);
@@ -988,6 +1001,11 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
               ))}
             </ul>
           )}
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {error}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -995,10 +1013,36 @@ export const LearningSystemPractice: React.FC<LearningSystemPracticeProps> = ({
                 const moreSets =
                   session.conceptProgress != null &&
                   session.conceptProgress.setIndex + 1 < session.conceptProgress.setCount;
-                setSession(null);
                 setError(null);
-                if (moreSets) void start();
-                else setPhase('ready');
+                void (async () => {
+                  if (advancingRef.current || !user?.id) return;
+                  advancingRef.current = true;
+                  try {
+                    // Always finalize first so a failed earlier Next cannot leave the set open.
+                    await finalizeLearningSystemSet({
+                      userId: user.id,
+                      setId: session.setId,
+                      mode: session.mode,
+                      targetSkillId: session.targetSkillId,
+                      orderedResults: results.map((r) => ({
+                        skillId: r.skillId,
+                        correct: r.correct,
+                      })),
+                    });
+                    if (moreSets) {
+                      await start({ skipResume: true });
+                    } else {
+                      setSession(null);
+                      setPhase('ready');
+                    }
+                  } catch (err: any) {
+                    console.error(err);
+                    setError(err?.message || 'Could not open the next set.');
+                    setPhase('summary');
+                  } finally {
+                    advancingRef.current = false;
+                  }
+                })();
               }}
               className="rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700"
             >
