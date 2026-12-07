@@ -393,29 +393,41 @@ Deno.serve(async (req: Request) => {
 
       if (upsertError) return new Response(JSON.stringify({ error: upsertError.message }), { status: 500, headers: corsHeaders });
 
-      // 2. Ensure peripheral data is initialized (Safe-Healing)
-      // Optimization: Only upsert if missing or periodically, but upsert is fine for single rows
-      await Promise.all([
-        // user_room_data
-        supabase.from("user_room_data").upsert({
-          user_id: userId,
-          placements: [],
-          wall_placements: [],
-          inventory: ["hk_stool", "hk_table", "hk_bed", "basement_stairs"],
-          custom_catalog: [],
-          custom_models: {},
-          custom_walls: [],
-          custom_floors: [],
-          coins: 0
-        }, { onConflict: 'user_id' }),
-        
-        // user_avatar_config
-        supabase.from("user_avatar_config").upsert({
-          user_id: userId,
-          equipped_items: { outfit: "default", skin: "default" },
-          custom_offsets: {}
-        }, { onConflict: 'user_id' })
+      // Peripheral init: create ONLY when missing.
+      // Never upsert defaults over existing rows — that wiped coins on every login sync.
+      const [{ data: existingRoom }, { data: existingAvatar }] = await Promise.all([
+        supabase.from("user_room_data").select("user_id").eq("user_id", userId).maybeSingle(),
+        supabase.from("user_avatar_config").select("user_id").eq("user_id", userId).maybeSingle(),
       ]);
+
+      const healJobs: PromiseLike<unknown>[] = [];
+      if (!existingRoom) {
+        healJobs.push(
+          supabase.from("user_room_data").insert({
+            user_id: userId,
+            placements: [],
+            wall_placements: [],
+            inventory: ["hk_stool", "hk_table", "hk_bed", "basement_stairs"],
+            custom_catalog: [],
+            custom_models: {},
+            custom_walls: [],
+            custom_floors: [],
+            coins: 0,
+          }),
+        );
+      }
+      if (!existingAvatar) {
+        healJobs.push(
+          supabase.from("user_avatar_config").insert({
+            user_id: userId,
+            equipped_items: { outfit: "default", skin: "default" },
+            custom_offsets: {},
+          }),
+        );
+      }
+      if (healJobs.length > 0) {
+        await Promise.all(healJobs);
+      }
 
       return new Response(JSON.stringify({ success: true, deep_sync: true }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
