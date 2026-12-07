@@ -1,4 +1,4 @@
-# Codebase Manifest — Index
+﻿# Codebase Manifest — Index
 <!-- Agent: Read this index first. Use line ranges to jump to relevant sections for details. -->
 
 ## Global UI Registry (shared — do not duplicate)
@@ -199,7 +199,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Logic**: 
   - **Title / Topic Input**: `TextInput.tsx` allows entering an article/topic title for memorization paragraphs, persisting through memorization, dictation, and shuffled game modes.
   - **Editable Titles**: `SavedContent.tsx` supports inline editing of saved content titles with instant database sync and state update via `updateSavedContentTitle`.
-  - **Centralized Difficulty**: `MemorizationView.tsx` enforces the student's `memorization_level` and hides selection buttons.
+  - **Progressive Word Reveal**: `MemorizationView.tsx` uses cover → hint → reveal per word (`WordRevealStage`): Cover all Words boxes every letter; first click shows first/last letters; second click fully reveals; click again re-covers. Difficulty level buttons stay hidden (legacy).
   - **Dictation Blanking**: `DictationView.tsx` blanks every content word — 3+ letters show the first letter only; 1–2 letter words show underscore blanks only (no letter hint). Word units use extra horizontal spacing so the first letter does not stick to the previous word.
   - **Multi-mode Save**: `WordSelection.tsx` keeps Classic / Game / Dictation as preview buttons; admins pick modes via checkboxes (`FORM-SAVE-MODES`) and save once with `BTN-SAVE-PRACTICE`, creating one saved content row per selected mode.
   - **Game Shuffle Ranges**: `ShuffledGameView.tsx` shuffles within sentence (`.?!`) or line ranges — never the whole paragraph. Drag is limited to the same range. Level comes from `reading_rearranging_level` (1 = sentence/line, 2 = line/paragraph).
