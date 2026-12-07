@@ -168,11 +168,11 @@ export function useAdminCityLayout(): AdminCityLayoutReturn {
       };
 
       if (existingData) {
+        // Never touch coins — layout saves must not rewrite balances.
         const { error: updateError } = await supabase
           .from("user_room_data")
           .update({
             custom_catalog: updatedCatalog as any,
-            coins: coins,
           })
           .eq("id", existingData.id);
 
@@ -183,7 +183,6 @@ export function useAdminCityLayout(): AdminCityLayoutReturn {
           .insert(({
             user_id: userId,
             custom_catalog: updatedCatalog as any,
-            coins: coins,
           } as any));
 
         if (insertError) throw insertError;
@@ -195,7 +194,7 @@ export function useAdminCityLayout(): AdminCityLayoutReturn {
       setError("無法儲存城市佈局");
       return false;
     }
-  }, [buildings, decorations, cityLevel, coins]);
+  }, [buildings, decorations, cityLevel]);
 
   // Reset to default layout
   const resetToDefault = useCallback(() => {

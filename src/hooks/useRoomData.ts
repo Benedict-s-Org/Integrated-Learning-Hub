@@ -167,6 +167,7 @@ export const useRoomData = (palaceId: string | null = null) => {
     saveTimeoutRef.current = setTimeout(async () => {
       try {
         setIsSaving(true);
+        // Never write coins here — balances only change via award/deduct RPCs.
         const payload: any = {
           placements: newData.placements,
           wall_placements: newData.wallPlacements,
@@ -178,7 +179,6 @@ export const useRoomData = (palaceId: string | null = null) => {
           active_wall_id: newData.activeWallId,
           active_floor_id: newData.activeFloorId,
           house_level: newData.houseLevel,
-          coins: isAdmin ? 0 : newData.coins, // Don't save admin funds
           user_id: user.id
         };
 
