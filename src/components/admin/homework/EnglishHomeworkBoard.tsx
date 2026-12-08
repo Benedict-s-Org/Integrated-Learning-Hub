@@ -357,23 +357,23 @@ function TrackerSheet({
       {showClassHeading && (
         <h3 className="text-lg font-black text-slate-800">{className}</h3>
       )}
-      <div className="overflow-auto rounded-2xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-sm font-black text-slate-700">
+      <div className="w-fit max-w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 bg-slate-50 px-3 py-2 text-sm font-black text-slate-700">
           {itemName}
-          <span className="ml-2 text-xs font-bold text-slate-400">Newest assignment on the left</span>
+          <span className="ml-2 text-xs font-bold text-slate-400">Newest on the left</span>
         </div>
-        <table className="min-w-full border-collapse text-left text-sm">
+        <table className="w-max border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-slate-100 bg-white">
               <th
                 rowSpan={2}
-                className="sticky left-0 z-20 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-400"
+                className="sticky left-0 z-20 bg-white px-2 py-1.5 text-center text-[11px] font-black uppercase tracking-wider text-slate-400"
               >
                 #
               </th>
               <th
                 rowSpan={2}
-                className="sticky left-10 z-20 min-w-[8.5rem] border-r border-slate-100 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-400"
+                className="sticky left-8 z-20 whitespace-nowrap border-r border-slate-100 bg-white px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-slate-400"
               >
                 Student
               </th>
@@ -383,10 +383,10 @@ function TrackerSheet({
                   <th
                     key={`head-${workColumnKey(work)}`}
                     colSpan={3}
-                    className="border-r border-slate-100 px-2 py-2 text-center align-bottom last:border-r-0"
+                    className="border-r border-slate-100 px-1.5 py-1.5 text-center align-bottom last:border-r-0"
                   >
-                    <div className="text-xs font-black text-slate-700">{formatShortDate(work.date)}</div>
-                    <div className="mt-0.5 text-[11px] font-bold leading-snug text-slate-500" title={formatLedgerDate(work.date)}>
+                    <div className="whitespace-nowrap text-xs font-black text-slate-700">{formatShortDate(work.date)}</div>
+                    <div className="mt-0.5 max-w-[9rem] truncate text-[11px] font-bold leading-snug text-slate-500" title={scope ? `${formatLedgerDate(work.date)} · ${scope}` : formatLedgerDate(work.date)}>
                       {scope || 'Assigned'}
                     </div>
                   </th>
@@ -398,7 +398,8 @@ function TrackerSheet({
                 CHECK_FIELDS.map(({ field, label }, index) => (
                   <th
                     key={`${workColumnKey(work)}:${field}`}
-                    className={`min-w-[5.5rem] px-2 py-2 text-center text-[10px] font-black uppercase tracking-wider text-slate-400 ${index === CHECK_FIELDS.length - 1 ? 'border-r border-slate-100 last:border-r-0' : ''}`}
+                    title={label}
+                    className={`w-16 max-w-[4.25rem] px-1 py-1.5 text-center text-[9px] font-black uppercase leading-tight tracking-wide text-slate-400 whitespace-normal ${index === CHECK_FIELDS.length - 1 ? 'border-r border-slate-100 last:border-r-0' : ''}`}
                   >
                     {label}
                   </th>
@@ -415,10 +416,10 @@ function TrackerSheet({
               </tr>
             ) : students.map((student, index) => (
               <tr key={student.id} className="border-t border-slate-100">
-                <td className="sticky left-0 z-10 bg-white px-3 py-2 text-center text-xs font-bold text-slate-400">
+                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center text-xs font-bold text-slate-400">
                   {student.class_number ?? index + 1}
                 </td>
-                <td className="sticky left-10 z-10 border-r border-slate-100 bg-white px-4 py-2 font-bold text-slate-800">
+                <td className="sticky left-8 z-10 whitespace-nowrap border-r border-slate-100 bg-white px-3 py-1.5 font-bold text-slate-800">
                   {student.display_name || 'Unknown'}
                 </td>
                 {works.map((work) => {
@@ -458,7 +459,7 @@ function CheckCell({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <td className={`px-2 py-2 text-center ${groupEnd ? 'border-r border-slate-100 last:border-r-0' : ''}`}>
+    <td className={`w-16 max-w-[4.25rem] px-1 py-1.5 text-center ${groupEnd ? 'border-r border-slate-100 last:border-r-0' : ''}`}>
       <input
         type="checkbox"
         aria-label={label}
