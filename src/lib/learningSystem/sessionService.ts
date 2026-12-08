@@ -17,6 +17,7 @@ import { selectLsSetMode } from './modeSelection';
 import {
   composeConceptCheck,
   conceptCheckRng,
+  listCurriculumTaughtSkillIds,
   type LsProofreadingQuestion,
 } from './proofreadingConceptCheck';
 import {
@@ -527,18 +528,33 @@ export async function startLearningSystemSession(params: {
     }
   }
 
-  const [pool, checklist, completedSetCount, stateFlags, attempts] = await Promise.all([
+  const [pool, checklist, completedSetCount, stateFlags, attempts, microSkills] = await Promise.all([
     fetchNotionSrsQuestions(),
     fetchGradeTaughtChecklist(gradeKey),
     countCompletedLsSets(params.userId),
     fetchSkillStateFlags(params.userId),
     fetchValidOrdinaryAttempts(params.userId),
+    fetchNotionMicroSkills(),
   ]);
 
-  const taughtSkillIds = checklist.filter((r) => r.taught).map((r) => r.skill_id);
+  const poolSkillIds = new Set(pool.map((q) => q.skillId));
+  const markedTaught = checklist.filter((r) => r.taught).map((r) => r.skill_id);
+  // Only checklist ticks that match the SRS bank count. Legacy seed IDs (ms_*) are ignored.
+  let taughtSkillIds = markedTaught.filter((id) => poolSkillIds.has(id));
+  if (taughtSkillIds.length === 0) {
+    // Empty checklist, or only orphan seed ticks → same pacing as the Initial Test.
+    taughtSkillIds = listCurriculumTaughtSkillIds({
+      skills: microSkills,
+      gradeKey,
+      studentYear: studentYearLevel,
+      isoDate: hongKongDateIso(),
+    }).filter((id) => poolSkillIds.has(id));
+  }
   if (taughtSkillIds.length === 0) {
     throw new Error(
-      `No skills are marked taught for ${gradeKey}. A teacher must update the taught checklist first.`
+      markedTaught.length > 0
+        ? `Taught checklist for ${gradeKey} has no matching SRS questions. Legacy seed skill IDs do not count — mark school micro-skills taught on Overview, or add SRS items for those skills.`
+        : `No curriculum-paced skills for ${gradeKey} have SRS questions yet. Mark school micro-skills taught on Overview after the question bank is ready.`
     );
   }
 
