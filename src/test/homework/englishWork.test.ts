@@ -3,6 +3,7 @@ import {
   groupWorkByDate,
   groupWorkByItem,
   groupWorksByClass,
+  groupWorksByItemName,
   listEnglishWork,
   nextEnglishCheck,
   sortWorksNewestFirst,
@@ -68,6 +69,17 @@ describe('grouping', () => {
   it('builds the date-group header from item name and page range', () => {
     expect(workScopeHeader({ name: 'WS1', detail: 'p.12-15' })).toBe('WS1 · p.12-15');
     expect(workScopeHeader({ name: 'Dict', detail: '' })).toBe('Dict');
+    expect(workScopeHeader({ name: 'Pen', detail: 'p.3' }, { omitName: true })).toBe('p.3');
+  });
+
+  it('makes one tab per homework item name with newest assignments first', () => {
+    const named = listEnglishWork([
+      { date: '2026-10-03', className: '3A', assignments: { 英文: [{ name: 'Pen', detail: 'p.4' }, { name: 'GE(A)', detail: 'U2' }] } },
+      { date: '2026-10-01', className: '3A', assignments: { 英文: [{ name: 'FA Corr', detail: '' }, { name: 'Pen', detail: 'p.1' }] } },
+    ]);
+    const tabs = groupWorksByItemName(named);
+    expect(tabs.map((tab) => tab.name)).toEqual(['FA Corr', 'GE(A)', 'Pen']);
+    expect(tabs.find((tab) => tab.name === 'Pen')?.works.map((work) => work.detail)).toEqual(['p.4', 'p.1']);
   });
 });
 
