@@ -8,6 +8,7 @@ interface HomeworkRequest extends Promise<HomeworkResult> {
   not(column: string, operator: string, value: null): HomeworkRequest;
   in(column: string, values: string[]): HomeworkRequest;
   gte(column: string, value: string): HomeworkRequest;
+  contains(column: string, value: string[]): HomeworkRequest;
 }
 
 interface HomeworkDb {

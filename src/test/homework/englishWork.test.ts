@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   groupWorkByDate,
   groupWorkByItem,
+  groupWorksByClass,
   listEnglishWork,
   nextEnglishCheck,
+  sortWorksNewestFirst,
+  workScopeHeader,
 } from '@/lib/homework/englishWork';
 
 describe('listEnglishWork', () => {
@@ -41,6 +44,30 @@ describe('grouping', () => {
     const groups = groupWorkByItem(cells);
     const ws1page2 = groups.find((group) => group.detail === 'p.2');
     expect(ws1page2?.works.map((work) => work.date)).toEqual(['2026-10-01', '2026-10-02']);
+  });
+
+  it('puts newest assigned work first for the spreadsheet columns', () => {
+    expect(sortWorksNewestFirst(cells).map((work) => `${work.date}:${work.detail}`)).toEqual([
+      '2026-10-02:p.2',
+      '2026-10-01:p.1',
+      '2026-10-01:p.2',
+    ]);
+  });
+
+  it('keeps one tracker sheet per class with newest columns first', () => {
+    const mixed = listEnglishWork([
+      { date: '2026-10-02', className: '3B', assignments: { 英文: [{ name: 'WS2', detail: 'p.9' }] } },
+      { date: '2026-10-03', className: '3A', assignments: { 英文: [{ name: 'WS1', detail: 'p.3' }] } },
+      { date: '2026-10-01', className: '3A', assignments: { 英文: [{ name: 'WS1', detail: 'p.1' }] } },
+    ]);
+    const sheets = groupWorksByClass(mixed);
+    expect(sheets.map((sheet) => sheet.className)).toEqual(['3A', '3B']);
+    expect(sheets[0].works.map((work) => work.date)).toEqual(['2026-10-03', '2026-10-01']);
+  });
+
+  it('builds the date-group header from item name and page range', () => {
+    expect(workScopeHeader({ name: 'WS1', detail: 'p.12-15' })).toBe('WS1 · p.12-15');
+    expect(workScopeHeader({ name: 'Dict', detail: '' })).toBe('Dict');
   });
 });
 

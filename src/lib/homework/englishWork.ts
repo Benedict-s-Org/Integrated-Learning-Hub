@@ -117,6 +117,37 @@ export function groupWorkByItem(cells: EnglishWorkCell[]): EnglishItemGroup[] {
     }));
 }
 
+/** Newest assigned work first (leftmost in the spreadsheet tracker). */
+export function sortWorksNewestFirst(cells: EnglishWorkCell[]): EnglishWorkCell[] {
+  return cells.slice().sort((a, b) =>
+    b.date.localeCompare(a.date)
+    || a.className.localeCompare(b.className)
+    || a.name.localeCompare(b.name)
+    || a.detail.localeCompare(b.detail)
+    || a.subject.localeCompare(b.subject),
+  );
+}
+
+export function groupWorksByClass(cells: EnglishWorkCell[]): { className: string; works: EnglishWorkCell[] }[] {
+  const map = new Map<string, EnglishWorkCell[]>();
+  for (const cell of cells) {
+    const list = map.get(cell.className) ?? [];
+    list.push(cell);
+    map.set(cell.className, list);
+  }
+  return [...map.keys()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((className) => ({
+      className,
+      works: sortWorksNewestFirst(map.get(className) ?? []),
+    }));
+}
+
+/** Header label for a 3-column assignment group: date + item scope/range. */
+export function workScopeHeader(work: Pick<EnglishWorkCell, 'name' | 'detail'>): string {
+  return [work.name, work.detail].filter(Boolean).join(' · ');
+}
+
 function compareWork(a: EnglishWorkCell, b: EnglishWorkCell): number {
   return a.className.localeCompare(b.className)
     || a.name.localeCompare(b.name)
