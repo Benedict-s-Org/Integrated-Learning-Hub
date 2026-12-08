@@ -145,6 +145,30 @@ export function parseCurriculumTextSkill(
   return { id: row.id, year: placed.year, unitRank: placed.rank, pairs };
 }
 
+/**
+ * School-unit skills taught so far for this grade (plus every prior-grade school unit).
+ * Seed skills without a School unit in Notes are ignored.
+ */
+export function listCurriculumTaughtSkillIds(params: {
+  skills: Array<Pick<GrammarMicroSkill, 'id' | 'chapter_ref' | 'branch'>>;
+  gradeKey: LearningSystemGradeKey;
+  studentYear: number;
+  isoDate: string;
+}): string[] {
+  const progress = currentProgressUnit(params.gradeKey, params.isoDate);
+  const ids: string[] = [];
+  for (const row of params.skills) {
+    if (row.branch === 'Picture' || row.id.includes('_im_')) continue;
+    const placed = chapterUnitRank(row.chapter_ref);
+    if (!placed) continue;
+    const priorYear = placed.year < params.studentYear;
+    const taughtThisYear =
+      progress != null && placed.year === params.studentYear && placed.rank <= progress.rank;
+    if (priorYear || taughtThisYear) ids.push(row.id);
+  }
+  return ids;
+}
+
 function shuffleQuestions(questions: LsProofreadingQuestion[], rng: () => number): void {
   for (let i = questions.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -177,14 +201,28 @@ export function composeConceptCheck(params: {
 
   for (const row of params.skills) {
     if (row.branch === 'Picture' || row.id.includes('_im_')) continue;
-    const skill = parseCurriculumTextSkill(row);
-    if (!skill) {
+    // Seed / non-school rows (no "School unit:" in Notes) are not Initial Test material.
+    const placed = chapterUnitRank(row.chapter_ref);
+    if (!placed) continue;
+
+    const priorYear = placed.year < params.studentYear;
+    const taughtThisYear =
+      progress != null && placed.year === params.studentYear && placed.rank <= progress.rank;
+    if (!(priorYear || taughtThisYear)) continue;
+
+    const embedded = expandProofreadingBank(parsePairs(row.measures, row.boundary));
+    const fromDatabase = params.questionBank?.get(row.id) ?? [];
+    if (embedded.length === 0 && fromDatabase.length === 0) {
       gaps.push(`No proofreading sentence for ${row.id}.`);
       continue;
     }
-    const priorYear = skill.year < params.studentYear;
-    const taughtThisYear = progress != null && skill.year === params.studentYear && skill.unitRank <= progress.rank;
-    if (priorYear || taughtThisYear) inRange.push(skill);
+
+    inRange.push({
+      id: row.id,
+      year: placed.year,
+      unitRank: placed.rank,
+      pairs: embedded,
+    });
   }
 
   inRange.sort(byFoundation);

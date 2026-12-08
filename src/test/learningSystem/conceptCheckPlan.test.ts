@@ -5,6 +5,7 @@ import {
   composeConceptCheck,
   conceptCheckRng,
   expandProofreadingBank,
+  listCurriculumTaughtSkillIds,
   roundProofreadingCount,
 } from '../../lib/learningSystem/proofreadingConceptCheck';
 
@@ -150,6 +151,74 @@ describe('composeConceptCheck', () => {
     expect(item?.sentence).toBe('They saw I.');
     expect(item?.corrected).toBe('me');
     expect(item?.notionPageId).toBe('notion-page-abc');
+  });
+
+  it('does not treat seed skills without a School unit as proofreading gaps', () => {
+    const plan = composeConceptCheck({
+      skills: [
+        ...rows,
+        {
+          id: 'ms_modal_can_bare_infinitive_01',
+          measures: 'Choose the bare infinitive after can.',
+          boundary: 'Not a request-frame test.',
+          chapter_ref: null,
+          branch: 'Text',
+        },
+      ],
+      gradeKey: 'P.3',
+      studentYear: 3,
+      isoDate: '2026-12-08',
+      rng: conceptCheckRng('p3-student'),
+    });
+    expect(plan.gaps.some((gap) => gap.includes('ms_modal_can_bare_infinitive_01'))).toBe(false);
+  });
+
+  it('uses the Notion bank when the skill row has no embedded Wrong word / Proofreading pair', () => {
+    const plan = composeConceptCheck({
+      skills: [
+        {
+          id: 'p3_2627bk4_use_to',
+          measures: 'the instrument pattern: use a tool to + base verb',
+          boundary: 'Covers with + tool as one skill',
+          chapter_ref: 'P.3 2627bk4',
+          branch: 'Text',
+        },
+      ],
+      gradeKey: 'P.3',
+      studentYear: 3,
+      isoDate: '2026-12-08',
+      rng: () => 0,
+      questionBank: new Map([
+        [
+          'p3_2627bk4_use_to',
+          [{ sentence: 'She cuts the paper by scissors.', error: 'by', corrected: 'with', pageId: 'pr-1' }],
+        ],
+      ]),
+    });
+    expect(plan.gaps).toEqual([]);
+    expect(plan.allQuestions).toHaveLength(1);
+    expect(plan.allQuestions[0]?.sentence).toBe('She cuts the paper by scissors.');
+    expect(plan.allQuestions[0]?.notionPageId).toBe('pr-1');
+  });
+
+  it('lists curriculum-paced skill ids for SRS taught fallback', () => {
+    const ids = listCurriculumTaughtSkillIds({
+      skills: [
+        { id: 'ms_seed', chapter_ref: null, branch: 'Text' },
+        { id: 'p2_unit', chapter_ref: 'P.2 2627bk1', branch: 'Text' },
+        { id: 'p3_early', chapter_ref: 'P.3 2627bk1', branch: 'Text' },
+        { id: 'p3_late', chapter_ref: 'P.3 2627bk16', branch: 'Text' },
+        { id: 'p3_picture', chapter_ref: 'P.3 2627bk3', branch: 'Picture' },
+      ],
+      gradeKey: 'P.3',
+      studentYear: 3,
+      isoDate: '2026-12-08',
+    });
+    expect(ids).toContain('p2_unit');
+    expect(ids).toContain('p3_early');
+    expect(ids).not.toContain('ms_seed');
+    expect(ids).not.toContain('p3_picture');
+    expect(ids).not.toContain('p3_late');
   });
 
   it('uses an authored sentence with one wrong word', () => {
