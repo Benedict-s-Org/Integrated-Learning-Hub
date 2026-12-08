@@ -143,8 +143,33 @@ export function groupWorksByClass(cells: EnglishWorkCell[]): { className: string
     }));
 }
 
-/** Header label for a 3-column assignment group: date + item scope/range. */
-export function workScopeHeader(work: Pick<EnglishWorkCell, 'name' | 'detail'>): string {
+/** One tracker tab per homework item name (e.g. GE(A), Pen, FA Corr). */
+export type EnglishItemNameTab = {
+  key: string;
+  name: string;
+  works: EnglishWorkCell[];
+};
+
+export function groupWorksByItemName(cells: EnglishWorkCell[]): EnglishItemNameTab[] {
+  const map = new Map<string, EnglishWorkCell[]>();
+  for (const cell of cells) {
+    const key = cell.name.trim() || 'Untitled';
+    const list = map.get(key) ?? [];
+    list.push(cell);
+    map.set(key, list);
+  }
+  return [...map.keys()]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+    .map((name) => ({
+      key: name,
+      name,
+      works: sortWorksNewestFirst(map.get(name) ?? []),
+    }));
+}
+
+/** Header scope/range under the date for a 3-column assignment group. */
+export function workScopeHeader(work: Pick<EnglishWorkCell, 'name' | 'detail'>, options?: { omitName?: boolean }): string {
+  if (options?.omitName) return work.detail || '';
   return [work.name, work.detail].filter(Boolean).join(' · ');
 }
 

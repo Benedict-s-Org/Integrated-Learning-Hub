@@ -7,6 +7,7 @@ import {
   EMPTY_ENGLISH_CHECK,
   englishCheckKey,
   groupWorksByClass,
+  groupWorksByItemName,
   listEnglishWork,
   nextEnglishCheck,
   workScopeHeader,
@@ -40,10 +41,10 @@ type CheckRow = {
   is_complete: boolean;
 };
 
-const CHECK_FIELDS: { field: EnglishCheckField; label: string; short: string }[] = [
-  { field: 'handedIn', label: 'Handed in', short: 'In' },
-  { field: 'correction', label: 'Correction needed', short: 'Corr' },
-  { field: 'complete', label: 'Completed', short: 'Done' },
+const CHECK_FIELDS: { field: EnglishCheckField; label: string }[] = [
+  { field: 'handedIn', label: 'Handed in' },
+  { field: 'correction', label: 'Correction needed' },
+  { field: 'complete', label: 'Completed' },
 ];
 
 function listedClassNames(rows: { classes?: string[] | null; class?: string | null }[] | null | undefined): string[] {
@@ -77,10 +78,15 @@ function workColumnKey(work: EnglishWorkCell): string {
   return [work.className, work.date, work.subject, work.name, work.detail].join('\0');
 }
 
+function tabClass(active: boolean): string {
+  return `rounded-lg px-3 py-1.5 text-xs font-black uppercase tracking-wider ${active ? 'bg-slate-800 text-white' : 'text-slate-500'}`;
+}
+
 export function EnglishHomeworkBoard() {
   const { user, isAdmin, session } = useAuth();
   const [classes, setClasses] = useState<string[]>([]);
   const [classFilter, setClassFilter] = useState(PREFERRED_DEFAULT_CLASS);
+  const [itemTab, setItemTab] = useState('');
   const [works, setWorks] = useState<EnglishWorkCell[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [checks, setChecks] = useState<Record<string, EnglishCheck>>({});
@@ -195,7 +201,20 @@ export function EnglishHomeworkBoard() {
     };
   }, [classFilter, loadBoard]);
 
-  const classSheets = useMemo(() => groupWorksByClass(works), [works]);
+  const itemTabs = useMemo(() => groupWorksByItemName(works), [works]);
+  const activeItemTab = itemTabs.some((tab) => tab.key === itemTab)
+    ? itemTab
+    : (itemTabs[0]?.key || '');
+
+  useEffect(() => {
+    if (itemTab !== activeItemTab) setItemTab(activeItemTab);
+  }, [itemTab, activeItemTab]);
+
+  const activeWorks = useMemo(
+    () => itemTabs.find((tab) => tab.key === activeItemTab)?.works ?? [],
+    [itemTabs, activeItemTab],
+  );
+  const classSheets = useMemo(() => groupWorksByClass(activeWorks), [activeWorks]);
   const studentsByClass = useMemo(() => {
     const map = new Map<string, Student[]>();
     for (const student of students) {
@@ -245,9 +264,9 @@ export function EnglishHomeworkBoard() {
     <div className="space-y-5">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-black text-slate-800">English homework tracker</h2>
+          <h2 className="text-xl font-black text-slate-800">English homework</h2>
           <p className="text-sm font-medium text-slate-500">
-            Same Class Dashboard English list. Each assignment is a 3-column group (Handed in, Correction needed, Completed); newest stays on the left.
+            Items come from Class Dashboard setup. Each homework type has its own tab; assignments are 3-column groups with newest on the left.
           </p>
         </div>
         <label className="text-xs font-black uppercase tracking-widest text-slate-400">
@@ -279,19 +298,35 @@ export function EnglishHomeworkBoard() {
             : `No English homework for class ${classFilter}. Try All classes, or set English items for this class on the Class Dashboard.`}
         </div>
       ) : (
-        <div className="space-y-8">
-          {classSheets.map((sheet) => (
-            <TrackerSheet
-              key={sheet.className}
-              className={sheet.className}
-              showClassHeading={classFilter === 'all' || classSheets.length > 1}
-              works={sheet.works}
-              students={studentsByClass.get(sheet.className) || []}
-              checks={checks}
-              pendingKey={pendingKey}
-              onToggle={setCheck}
-            />
-          ))}
+        <div className="space-y-5">
+          <div className="flex flex-wrap gap-1 rounded-xl border-2 border-slate-200 bg-white p-1">
+            {itemTabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setItemTab(tab.key)}
+                className={tabClass(tab.key === activeItemTab)}
+              >
+                {tab.name}
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-8">
+            {classSheets.map((sheet) => (
+              <TrackerSheet
+                key={`${activeItemTab}:${sheet.className}`}
+                className={sheet.className}
+                itemName={activeItemTab}
+                showClassHeading={classFilter === 'all' || classSheets.length > 1}
+                works={sheet.works}
+                students={studentsByClass.get(sheet.className) || []}
+                checks={checks}
+                pendingKey={pendingKey}
+                onToggle={setCheck}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -300,6 +335,7 @@ export function EnglishHomeworkBoard() {
 
 function TrackerSheet({
   className,
+  itemName,
   showClassHeading,
   works,
   students,
@@ -308,6 +344,7 @@ function TrackerSheet({
   onToggle,
 }: {
   className: string;
+  itemName: string;
   showClassHeading: boolean;
   works: EnglishWorkCell[];
   students: Student[];
@@ -320,45 +357,50 @@ function TrackerSheet({
       {showClassHeading && (
         <h3 className="text-lg font-black text-slate-800">{className}</h3>
       )}
-      <div className="overflow-auto rounded-2xl border-2 border-slate-800 bg-white shadow-sm">
+      <div className="overflow-auto rounded-2xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-sm font-black text-slate-700">
+          {itemName}
+          <span className="ml-2 text-xs font-bold text-slate-400">Newest assignment on the left</span>
+        </div>
         <table className="min-w-full border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b-2 border-slate-800 bg-slate-50">
+            <tr className="border-b border-slate-100 bg-white">
               <th
                 rowSpan={2}
-                className="sticky left-0 z-20 border-r-2 border-slate-800 bg-slate-50 px-2 py-2 text-center text-[11px] font-black uppercase tracking-wider text-slate-500"
+                className="sticky left-0 z-20 bg-white px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-400"
               >
                 #
               </th>
               <th
                 rowSpan={2}
-                className="sticky left-10 z-20 min-w-[8.5rem] border-r-2 border-slate-800 bg-slate-50 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-slate-500"
+                className="sticky left-10 z-20 min-w-[8.5rem] border-r border-slate-100 bg-white px-4 py-2 text-[11px] font-black uppercase tracking-wider text-slate-400"
               >
                 Student
               </th>
-              {works.map((work) => (
-                <th
-                  key={`head-${workColumnKey(work)}`}
-                  colSpan={3}
-                  className="border-r-2 border-slate-800 px-2 py-2 text-center align-bottom"
-                >
-                  <div className="text-xs font-black text-slate-800">{formatShortDate(work.date)}</div>
-                  <div className="mt-0.5 text-[11px] font-bold leading-snug text-slate-600" title={formatLedgerDate(work.date)}>
-                    {workScopeHeader(work) || 'English'}
-                  </div>
-                </th>
-              ))}
+              {works.map((work) => {
+                const scope = workScopeHeader(work, { omitName: true });
+                return (
+                  <th
+                    key={`head-${workColumnKey(work)}`}
+                    colSpan={3}
+                    className="border-r border-slate-100 px-2 py-2 text-center align-bottom last:border-r-0"
+                  >
+                    <div className="text-xs font-black text-slate-700">{formatShortDate(work.date)}</div>
+                    <div className="mt-0.5 text-[11px] font-bold leading-snug text-slate-500" title={formatLedgerDate(work.date)}>
+                      {scope || 'Assigned'}
+                    </div>
+                  </th>
+                );
+              })}
             </tr>
-            <tr className="border-b-2 border-slate-800 bg-white">
+            <tr className="border-b border-slate-100 bg-slate-50/60">
               {works.map((work) => (
-                CHECK_FIELDS.map(({ field, label, short }) => (
+                CHECK_FIELDS.map(({ field, label }, index) => (
                   <th
                     key={`${workColumnKey(work)}:${field}`}
-                    className={`min-w-[3.25rem] border-r border-slate-300 px-1 py-1.5 text-center text-[10px] font-black uppercase tracking-wide text-slate-500 ${field === 'complete' ? 'border-r-2 border-r-slate-800' : ''}`}
-                    title={label}
+                    className={`min-w-[5.5rem] px-2 py-2 text-center text-[10px] font-black uppercase tracking-wider text-slate-400 ${index === CHECK_FIELDS.length - 1 ? 'border-r border-slate-100 last:border-r-0' : ''}`}
                   >
-                    <span className="hidden xl:inline">{label}</span>
-                    <span className="xl:hidden">{short}</span>
+                    {label}
                   </th>
                 ))
               ))}
@@ -371,36 +413,30 @@ function TrackerSheet({
                   No students in this class.
                 </td>
               </tr>
-            ) : students.map((student, index) => {
-              const rowBand = Math.floor(index / 5) % 2 === 1;
-              return (
-                <tr
-                  key={student.id}
-                  className={`border-b border-slate-200 ${rowBand ? 'bg-slate-50/70' : 'bg-white'} ${(index + 1) % 5 === 0 ? 'border-b-2 border-b-slate-800' : ''}`}
-                >
-                  <td className={`sticky left-0 z-10 border-r-2 border-slate-800 px-2 py-1.5 text-center text-xs font-bold text-slate-500 ${rowBand ? 'bg-slate-50' : 'bg-white'}`}>
-                    {student.class_number ?? index + 1}
-                  </td>
-                  <td className={`sticky left-10 z-10 border-r-2 border-slate-800 px-3 py-1.5 font-bold text-slate-800 ${rowBand ? 'bg-slate-50' : 'bg-white'}`}>
-                    {student.display_name || 'Unknown'}
-                  </td>
-                  {works.map((work) => {
-                    const state = checks[englishCheckKey(work, student.id)] ?? EMPTY_ENGLISH_CHECK;
-                    const busy = pendingKey?.startsWith(englishCheckKey(work, student.id)) ?? false;
-                    return CHECK_FIELDS.map(({ field, label }) => (
-                      <CheckCell
-                        key={`${workColumnKey(work)}:${student.id}:${field}`}
-                        label={`${label} — ${student.display_name || 'student'} — ${formatShortDate(work.date)} ${workScopeHeader(work)}`}
-                        checked={state[field]}
-                        disabled={busy}
-                        thickRight={field === 'complete'}
-                        onChange={(value) => onToggle(work, student.id, field, value)}
-                      />
-                    ));
-                  })}
-                </tr>
-              );
-            })}
+            ) : students.map((student, index) => (
+              <tr key={student.id} className="border-t border-slate-100">
+                <td className="sticky left-0 z-10 bg-white px-3 py-2 text-center text-xs font-bold text-slate-400">
+                  {student.class_number ?? index + 1}
+                </td>
+                <td className="sticky left-10 z-10 border-r border-slate-100 bg-white px-4 py-2 font-bold text-slate-800">
+                  {student.display_name || 'Unknown'}
+                </td>
+                {works.map((work) => {
+                  const state = checks[englishCheckKey(work, student.id)] ?? EMPTY_ENGLISH_CHECK;
+                  const busy = pendingKey?.startsWith(englishCheckKey(work, student.id)) ?? false;
+                  return CHECK_FIELDS.map(({ field, label }, fieldIndex) => (
+                    <CheckCell
+                      key={`${workColumnKey(work)}:${student.id}:${field}`}
+                      label={`${label} — ${student.display_name || 'student'} — ${formatShortDate(work.date)} ${workScopeHeader(work)}`}
+                      checked={state[field]}
+                      disabled={busy}
+                      groupEnd={fieldIndex === CHECK_FIELDS.length - 1}
+                      onChange={(value) => onToggle(work, student.id, field, value)}
+                    />
+                  ));
+                })}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -412,17 +448,17 @@ function CheckCell({
   label,
   checked,
   disabled,
-  thickRight,
+  groupEnd,
   onChange,
 }: {
   label: string;
   checked: boolean;
   disabled: boolean;
-  thickRight?: boolean;
+  groupEnd?: boolean;
   onChange: (value: boolean) => void;
 }) {
   return (
-    <td className={`border-r border-slate-300 px-1 py-1.5 text-center ${thickRight ? 'border-r-2 border-r-slate-800' : ''}`}>
+    <td className={`px-2 py-2 text-center ${groupEnd ? 'border-r border-slate-100 last:border-r-0' : ''}`}>
       <input
         type="checkbox"
         aria-label={label}
