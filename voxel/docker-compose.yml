@@ -1,0 +1,68 @@
+# Local / VM stack for lc-voxel-server.
+# Build context is the sibling voxel-server crate.
+# Do not publish port 4000. Caddy is the only public listener.
+# The release image refuses VOXEL_DEV_ALLOW_ANON; use ticket public keys instead.
+# World data: voxel-data → /data. Daily backups: voxel-backups → /backups.
+
+name: lc-voxel
+
+services:
+  voxel-server:
+    build:
+      context: ../voxel-server
+      dockerfile: ../voxel/Dockerfile
+    restart: unless-stopped
+    environment:
+      VOXEL_BIND_ADDR: "${VOXEL_BIND_ADDR:-0.0.0.0}"
+      VOXEL_PORT: "${VOXEL_PORT:-4000}"
+      VOXEL_DATA_DIR: "${VOXEL_DATA_DIR:-/data/worlds}"
+      VOXEL_BACKUP_DIR: "${VOXEL_BACKUP_DIR:-/backups/daily}"
+      VOXEL_BACKUP_ENABLED: "${VOXEL_BACKUP_ENABLED:-1}"
+      VOXEL_BACKUP_RETENTION: "${VOXEL_BACKUP_RETENTION:-7}"
+      VOXEL_BACKUP_HOUR: "${VOXEL_BACKUP_HOUR:-3}"
+      VOXEL_JOIN_SECRET: "${VOXEL_JOIN_SECRET:-dev}"
+      VOXEL_TRANSPORT_SECRET: "${VOXEL_TRANSPORT_SECRET:-}"
+      VOXEL_TICKET_PUBLIC_KEYS: "${VOXEL_TICKET_PUBLIC_KEYS:-}"
+      VOXEL_TICKET_PUBLIC_KEY: "${VOXEL_TICKET_PUBLIC_KEY:-}"
+      VOXEL_ALLOWED_ORIGINS: "${VOXEL_ALLOWED_ORIGINS:-http://localhost,https://localhost}"
+    volumes:
+      - voxel-data:/data
+      - voxel-backups:/backups
+    expose:
+      - "4000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      voxel-server:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/etc/caddy/caddy-entrypoint.sh"]
+    environment:
+      VOXEL_ALLOWED_ORIGINS: "${VOXEL_ALLOWED_ORIGINS:-http://localhost,https://localhost}"
+      VOXEL_SITE_ADDRESS: "${VOXEL_SITE_ADDRESS:-localhost}"
+      VOXEL_ACME_EMAIL: "${VOXEL_ACME_EMAIL:-internal@localhost.invalid}"
+    ports:
+      - "${VOXEL_HTTPS_PORT:-443}:443"
+      - "${VOXEL_HTTP_PORT:-80}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-entrypoint.sh:/etc/caddy/caddy-entrypoint.sh:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+
+volumes:
+  voxel-data:
+  voxel-backups:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,219 @@
+import { CanvasTexture, Color, NearestFilter, NearestMipmapNearestFilter, Texture, Vector3, type Renderer } from "three/webgpu";
+import { type TexelAlphaCuts, type TexelClasses } from "./see-through-texels";
+import { UV } from "./uv";
+type AtlasAnimationPatch = {
+    scratch: HTMLCanvasElement;
+    x: number;
+    y: number;
+    size: number;
+    dstPosition: Vector3;
+};
+/** See `WorldOptions.blockTextureFiltering`. */
+export type AtlasFilteringMode = "nearest" | "mip-aniso";
+/**
+ * The filter/mip/anisotropy settings for a mode, pulled out of
+ * `AtlasTexture.applyFiltering` so the mapping is testable without a
+ * canvas or a GL context.
+ */
+export declare function resolveAtlasFiltering(mode: AtlasFilteringMode): {
+    minFilter: typeof NearestFilter | typeof NearestMipmapNearestFilter;
+    magFilter: typeof NearestFilter;
+    generateMipmaps: boolean;
+    anisotropy: number;
+};
+/**
+ * A texture atlas is a collection of textures that are packed into a single texture.
+ * This is useful for reducing the number of draw calls required to render a scene, since
+ * all block textures can be rendered with a single draw call.
+ *
+ * By default, the texture atlas creates an additional border around each texture to prevent
+ * texture bleeding.
+ *
+ * ![Texture bleeding](/img/docs/texture-bleeding.png)
+ *
+ * @noInheritDoc
+ */
+export declare class AtlasTexture extends CanvasTexture {
+    private static sharedUnknownTexture;
+    /**
+     * The number of textures per side of the texture atlas
+     */
+    countPerSide: number;
+    /**
+     * Since the texture atlas is a square, the dimension is the length of one side.
+     */
+    dimension: number;
+    /**
+     * The canvas that is used to generate the texture this.
+     */
+    canvas: HTMLCanvasElement;
+    /**
+     * The margin between each block texture in the this.
+     */
+    atlasMargin: number;
+    /**
+     * The offset of each block's texture to the end of its border.
+     */
+    atlasOffset: number;
+    /**
+     * The ratio of the texture on the atlas to the original texture.
+     */
+    atlasRatio: number;
+    /**
+     * The list of block animations that are being used by this texture atlas.
+     */
+    animations: {
+        animation: FaceAnimation;
+        /** Unused: frames come from {@link animationClock}, not timers. */
+        timer: null;
+        patch: AtlasAnimationPatch;
+        durationsMs: number[];
+        /** The frame last drawn, as index * (fades + 1) + step; -1 for none. */
+        drawnFrame: number;
+    }[];
+    /**
+     * Seconds the animated faces read their frame from. The world points it
+     * at its shared shader clock, so every client shows the same frame of the
+     * same water at the same moment; on its own it runs on local time.
+     */
+    animationClock: () => number;
+    private readonly scratchFrame;
+    private pendingAnimationPatches;
+    /**
+     * Ranges something has drawn into since the atlas was built. Every slot
+     * starts as the unknown checker; a slot missing from this set is still
+     * wearing it, which is what {@link isRangePainted} answers for the texture
+     * census. Shared with clones, which share the pixels too.
+     */
+    private paintedRangeKeys;
+    /**
+     * Ranges painted by a fallback fill rather than by their own art. Kept
+     * apart from {@link paintedRangeKeys} so the census can still report them
+     * as missing their real texture; a real draw clears the mark.
+     */
+    private fallbackRangeKeys;
+    /**
+     * {@link rangeTexelClasses} answers by range and cuts, dropped for a range
+     * whenever something draws into it. Shared with clones, like the pixels.
+     */
+    private texelClassCache;
+    private static rangeKey;
+    /** Whether anything has been drawn into `range` since the atlas was built. */
+    isRangePainted(range: UV): boolean;
+    /** Whether `range` wears a fallback fill instead of its own texture. */
+    isRangeFallback(range: UV): boolean;
+    /**
+     * The RGBA8 pixels painted inside `range` (its texture, without the
+     * margin around it), or null while nothing has been painted there. One
+     * small read of the atlas canvas.
+     */
+    readRangePixels(range: UV): Uint8ClampedArray | null;
+    /**
+     * Whether `range` holds solid or translucent texels (see
+     * `classifyTexels`): its painted pixels, every keyframe of an animation
+     * playing there, or the opaque unknown checker while nothing is painted.
+     */
+    rangeTexelClasses(range: UV, cuts: TexelAlphaCuts): TexelClasses;
+    private forgetTexelClasses;
+    /**
+     * Paint `range` with a stand-in colour and remember that it is one, so a
+     * later census still lists the slot as unpainted by its own art.
+     */
+    fillRangeAsFallback(range: UV, color: Color): void;
+    /**
+     * Create a new texture this.
+     *
+     * @param textureMap A map that points a side name to a texture or color.
+     * @param ranges The ranges on the texture atlas generated by the server.
+     * @param options The options used to create the texture this.
+     * @returns The texture atlas generated.
+     */
+    constructor(countPerSide?: number, dimension?: number, canvas?: HTMLCanvasElement, filtering?: AtlasFilteringMode);
+    /**
+     * Switches how this atlas samples at glancing angles. Safe to call on a
+     * live atlas already bound to chunk materials (sets `needsUpdate` so the
+     * next upload carries the new filter/mip settings) — an A/B run can flip
+     * this without rebuilding the world. See `WorldOptions.blockTextureFiltering`.
+     */
+    applyFiltering(mode: AtlasFilteringMode): void;
+    /**
+     * Carries the atlas geometry so `clone()` yields a faithful atlas view
+     * sharing the source's pixels, with independently settable repeat/offset
+     * (how the held torch windows its flame strip). Animations deliberately do
+     * not transfer: their timers drive the source's own offsets, and a clone
+     * inheriting them would be fought over by two drivers.
+     */
+    copy(source: this): this;
+    /**
+     * Paints the entire canvas with a specified color using Three.js Color.
+     *
+     * @param color A Three.js Color instance to use for painting.
+     */
+    paintColor(color: Color): void;
+    /**
+     * Draw a texture to a range on the texture atlas.
+     *
+     * @param range The range on the texture atlas to draw the texture to.
+     * @param image The texture to draw to the range.
+     */
+    drawImageToRange(range: UV, image: typeof Image | HTMLImageElement | HTMLCanvasElement | Color | Texture, clearRect?: boolean, opacity?: number): void;
+    /**
+     * Draws a texture into the cell whose top-left corner is (x, y): the
+     * texture in the middle and its edge texels repeated out across the
+     * margin. A sample that lands just past the tile's edge (an antialiased
+     * pixel centre outside a quad, a mip or anisotropic tap) reads the edge's
+     * own texel. The margin used to hold the whole texture stretched over the
+     * cell, so the texel next to the edge came from a few texels in: on a
+     * plant, whose edges are clear, petals and leaves drew as dashed lines
+     * along every quad's border.
+     */
+    private drawPaddedTile;
+    registerAnimation(range: UV, keyframes: [number, Color | HTMLImageElement][], fadeFrames?: number): void;
+    /**
+     * Draws whichever animated faces changed frame since the last call, read
+     * off {@link animationClock}. Called once a frame by the world; a face
+     * whose frame has not changed costs a lookup and nothing else.
+     */
+    tickAnimations(seconds?: number): void;
+    private tickAnimation;
+    private makeAnimationPatch;
+    private drawAnimationKeyframe;
+    private commitAnimationPatch;
+    flushAnimationPatches(renderer: Renderer): void;
+    private makeCanvasPowerOfTwo;
+    static makeUnknownImage(dimension: number, color1?: string, color2?: string): HTMLCanvasElement;
+    /**
+     * The magenta-and-black checker every surface with no texture yet is given.
+     * One instance serves all of them, so treat it as read-only: painting into
+     * it or disposing it reaches every one of those surfaces at once.
+     */
+    static makeUnknownTexture(dimension: number): AtlasTexture;
+}
+/**
+ * The animation data that is used internally in an atlas texture. This holds the data and will be used to draw on the texture atlas.
+ */
+export declare class FaceAnimation {
+    /**
+     * The range of the texture atlas that this animation uses.
+     */
+    range: UV;
+    /**
+     * The keyframes of the animation. This will be queried and drawn to the
+     * texture atlas.
+     */
+    keyframes: [number, HTMLImageElement | Color][];
+    /**
+     * The fading duration between each keyframe in milliseconds.
+     */
+    fadeFrames: number;
+    /**
+     * Create a new face animation. This holds the data and will be used to draw on the texture atlas.
+     *
+     * @param range The range of the texture atlas that this animation uses.
+     * @param keyframes The keyframes of the animation. This will be queried and drawn to the texture atlas.
+     * @param fadeFrames The fading duration between each keyframe in milliseconds.
+     */
+    constructor(range: UV, keyframes: [number, HTMLImageElement | Color][], fadeFrames?: number);
+}
+export {};
+//# sourceMappingURL=textures.d.ts.map

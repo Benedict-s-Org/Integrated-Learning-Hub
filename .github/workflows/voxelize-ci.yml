@@ -1,0 +1,138 @@
+# PLAN 1.7 / C1.7 — Voxelize Route B CI
+name: voxelize-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: voxelize-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  no-luanti:
+    name: check-no-luanti
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Guard against Luanti/Minetest reintroduction
+        run: node scripts/check-no-luanti.mjs
+
+  voxel-server:
+    name: voxel-server (fmt, clippy, test, docker)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voxel-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+          protoc --version
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked -- --test-threads=1
+
+      - name: cargo build (binary for deploy drill)
+        run: cargo build --locked
+
+      - name: PLAN 5.4 deploy config + backup/restore drill
+        working-directory: ${{ github.workspace }}
+        run: node scripts/voxel-deploy-check.mjs --bin voxel-server/target/debug/lc-voxel-server
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: docker build (voxel/Dockerfile)
+        working-directory: ${{ github.workspace }}
+        run: docker build -f voxel/Dockerfile -t lc-voxel-server:ci voxel-server
+
+  # PLAN 5.2 — fail-closed ticket / Origin / transport checks against a live binary.
+  voxel-security:
+    name: voxel-security-check (Phase 5.2)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+          protoc --version
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: cargo build --release --locked
+        working-directory: voxel-server
+        run: cargo build --release --locked
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Phase 5.2 security check (spawn server + Caddy Origin sidecar)
+        run: node scripts/voxel-security-check.mjs --local --spawn-server
+
+  frontend:
+    name: frontend (vite build, vitest, tsc src/voxel)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: npm ci
+        run: npm ci
+
+      # Full `npm run build` still fails on pre-existing tsc errors outside src/voxel.
+      # Deploy path is `npx vite build` (see Dockerfile / C1.6 notes).
+      - name: npx vite build
+        run: npx vite build
+
+      - name: vitest
+        run: npx vitest run
+
+      # Scoped typecheck: only fail on errors under src/voxel/**
+      - name: tsc --noEmit (src/voxel only)
+        shell: bash
+        run: |
+          set +e
+          npx tsc -p tsconfig.app.json --noEmit --pretty false > /tmp/tsc-app.log 2>&1
+          status=$?
+          set -e
+          if grep -E 'src[/\\]voxel[/\\]' /tmp/tsc-app.log; then
+            echo "::error::TypeScript errors under src/voxel/**"
+            cat /tmp/tsc-app.log
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "tsc reported pre-existing errors outside src/voxel/** (ignored for C1.7)."
+            # Show a short summary without failing the job.
+            grep -E 'error TS' /tmp/tsc-app.log | head -n 20 || true
+          else
+            echo "tsc --noEmit clean for entire tsconfig.app.json"
+          fi

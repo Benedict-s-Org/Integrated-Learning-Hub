@@ -1,0 +1,39 @@
+{
+    "name":  "@voxelize/protocol",
+    "version":  "3.0.0",
+    "license":  "MIT",
+    "files":  [
+                  "dist"
+              ],
+    "main":  "dist/index.js",
+    "module":  "dist/index.mjs",
+    "types":  "dist/index.d.ts",
+    "exports":  {
+                    "require":  "./dist/index.js",
+                    "import":  "./dist/index.mjs",
+                    "types":  "./dist/index.d.ts"
+                },
+    "scripts":  {
+                    "watch":  "pnpm run proto \u0026\u0026 cross-env NODE_ENV=development npm-run-all --parallel \"compile -w\" \"types -w --preserveWatchOutput\" watch:proto",
+                    "watch:proto":  "node ./scripts/watch-proto.mjs",
+                    "clean":  "rimraf ./dist ./tsconfig.tsbuildinfo",
+                    "test":  "pnpm vitest run",
+                    "compile":  "vite build",
+                    "build":  "pnpm run proto \u0026\u0026 pnpm run clean \u0026\u0026 pnpm run compile \u0026\u0026 pnpm run types \u0026\u0026 pnpm run copyproto",
+                    "types":  "tsc --emitDeclarationOnly --outDir ./dist -p ./tsconfig.json --declaration",
+                    "copyproto":  "cp ./src/protocol.* ./dist",
+                    "prepublishOnly":  "pnpm run build",
+                    "proto:ts":  "pbts -o ./src/protocol.d.ts ./src/protocol.js",
+                    "proto:js":  "pbjs -t static-module --dependency protobufjs/minimal.js -w es6 -o ./src/protocol.js ../../messages.proto",
+                    "proto":  "pnpm run proto:js \u0026\u0026 pnpm run proto:ts \u0026\u0026 mkdirp dist \u0026\u0026 cp src/protocol.* dist/",
+                    "pretest":  "pnpm run proto"
+                },
+    "dependencies":  {
+                         "protobufjs":  "^7.4.0",
+                         "vite-plugin-copy":  "^0.1.6"
+                     },
+    "devDependencies":  {
+                            "@types/protobufjs":  "^6.0.0",
+                            "protobufjs-cli":  "^1.1.3"
+                        }
+}

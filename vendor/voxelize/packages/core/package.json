@@ -1,0 +1,74 @@
+{
+    "name":  "@voxelize/core",
+    "version":  "3.0.0",
+    "license":  "MIT",
+    "files":  [
+                  "dist",
+                  "src/styles.css"
+              ],
+    "style":  "src/styles.css",
+    "main":  "dist/index.js",
+    "module":  "dist/index.mjs",
+    "types":  "dist/index.d.ts",
+    "exports":  {
+                    ".":  {
+                              "types":  "./dist/index.d.ts",
+                              "import":  "./dist/index.mjs",
+                              "require":  "./dist/index.js",
+                              "default":  "./dist/index.mjs"
+                          },
+                    "./styles.css":  "./src/styles.css",
+                    "./dist/*":  "./dist/*",
+                    "./package.json":  "./package.json"
+                },
+    "scripts":  {
+                    "clean":  "rimraf ./dist ./tsconfig.tsbuildinfo",
+                    "compile":  "vite build",
+                    "build":  "pnpm run clean \u0026\u0026 pnpm run compile \u0026\u0026 pnpm run types \u0026\u0026 pnpm run copy",
+                    "types":  "tsc --emitDeclarationOnly --outDir ./dist -p ./tsconfig.json --declaration --allowJs",
+                    "watch":  "cross-env NODE_ENV=development npm-run-all --parallel watch:*",
+                    "watch:build":  "pnpm types --watch --preserveWatchOutput",
+                    "watch:compile":  "pnpm compile --watch",
+                    "copy":  "cp ./src/styles.css ./dist",
+                    "test":  "vitest --run",
+                    "prepublishOnly":  "pnpm run build"
+                },
+    "peerDependencies":  {
+                             "three":  "0.187.0"
+                         },
+    "devDependencies":  {
+                            "@types/gl-vec3":  "^1.1.4",
+                            "@types/ndarray":  "^1.0.14",
+                            "@types/omggif":  "^1.0.5",
+                            "@types/three":  "^0.187.0",
+                            "@types/uuid":  "^8.3.4",
+                            "three":  "^0.187.0",
+                            "vite":  "^5.4.14",
+                            "vite-plugin-string-replace":  "^1.1.3",
+                            "vite-plugin-top-level-await":  "1.6.0",
+                            "vite-plugin-wasm":  "3.5.0"
+                        },
+    "dependencies":  {
+                         "@tweenjs/tween.js":  "^18.6.4",
+                         "@voxelize/aabb":  "file:../aabb",
+                         "@voxelize/debug":  "file:../debug",
+                         "@voxelize/physics-engine":  "file:../physics-engine",
+                         "@voxelize/protocol":  "file:../protocol",
+                         "@voxelize/raycast":  "file:../raycast",
+                         "@voxelize/wasm-mesher":  "file:../../crates/wasm-mesher",
+                         "deepmerge":  "^4.3.1",
+                         "domurl":  "^2.3.4",
+                         "events":  "^3.3.0",
+                         "fflate":  "^0.7.4",
+                         "gl-vec3":  "^1.1.3",
+                         "jsonfn":  "^0.31.0",
+                         "lz4js":  "^0.2.0",
+                         "ndarray":  "^1.0.19",
+                         "noisejs":  "^2.1.0",
+                         "omggif":  "^1.0.10",
+                         "regenerator-runtime":  "^0.13.11",
+                         "socket.io-client":  "^4.8.1",
+                         "uuid":  "^8.3.2",
+                         "zod":  "^3.23.8"
+                     }
+}

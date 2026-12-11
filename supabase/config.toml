@@ -45,3 +45,6 @@ verify_jwt = false
 
 [functions.luanti-auth]
 verify_jwt = false
+
+[functions.voxelize-ticket]
+verify_jwt = true

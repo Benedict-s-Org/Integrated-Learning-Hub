@@ -1,0 +1,70 @@
+# Public edge for lc-voxel-server.
+# /vx/* is stripped and proxied to voxel-server:4000 (WebSocket upgrade included).
+# Access logs drop the ticket query parameter.
+# An Origin header must match VOXEL_ALLOWED_ORIGINS or the request is 403.
+# Requests with no Origin (curl /health) are allowed.
+# caddy-entrypoint.sh turns the allowlist into VOXEL_ORIGIN_REGEXP.
+# http://localhost and https://localhost in that list also match any port.
+{
+	admin off
+	email {$VOXEL_ACME_EMAIL:internal@localhost.invalid}
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 0s
+			write 0s
+			idle 0s
+		}
+	}
+}
+
+# Loopback probe for `docker compose ps`. Not published, and not the public /vx route.
+http://127.0.0.1:8081 {
+	handle /health {
+		reverse_proxy voxel-server:4000
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
+
+{$VOXEL_SITE_ADDRESS:localhost} {
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				delete ticket
+			}
+			wrap json
+		}
+	}
+
+	@disallowed_origin {
+		header Origin *
+		not header_regexp Origin "{$VOXEL_ORIGIN_REGEXP:^$}"
+	}
+
+	handle @disallowed_origin {
+		header Content-Type text/plain
+		respond "Origin not allowed" 403
+	}
+
+	handle /vx/* {
+		route {
+			uri strip_prefix /vx
+			reverse_proxy voxel-server:4000 {
+				flush_interval -1
+				transport http {
+					dial_timeout 5s
+					response_header_timeout 0s
+					read_timeout 0s
+					write_timeout 0s
+				}
+			}
+		}
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

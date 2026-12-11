@@ -61,9 +61,26 @@ bridges/**/.debug/
 
 # Local workbench backups (not source)
 .backups/
+.dev/backups/
 
 # EGM design artifacts (briefs, drafts, review reports)
 .dev/docs/
+
+# Voxelize / Rust local build + world artifacts (never commit)
+**/target/
+node_modules/.vite/
+voxel/data/
+voxel-server/data/
+*.pem
+
+# Vendored @voxelize/core pin: built package dist + JSON must be commit-able
+# despite root `dist` / `*.json` ignores (file: dependency needs dist/).
+!vendor/voxelize/
+!vendor/voxelize/**
+!vendor/voxelize/**/dist/
+!vendor/voxelize/**/dist/**
+!vendor/voxelize/**/*.json
+vendor/voxelize/**/node_modules/
 
 # Superpowers SDD local drafts / review packages
 .superpowers/

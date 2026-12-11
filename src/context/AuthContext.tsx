@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth/resolveLoginEmail';
 import { Session, User } from '@supabase/supabase-js';
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 /** Student account used when an admin toggles "Switch to User" (auth session stays admin). */
 export const ADMIN_USER_VIEW_TARGET = '4atest@superleekam.edu.hk';

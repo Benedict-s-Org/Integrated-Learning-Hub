@@ -1,0 +1,8 @@
+# Full word (case-insensitive, matched on word boundaries)
+badword
+# Substring (prefix ~): matches anywhere it appears
+~examplebadsubstring
+# Regular expression (prefix re:). A rule that fails to compile is skipped and logged.
+re:(?i)\bf+u+c+k+\b
+# Block the whole message (suffix !block) instead of masking the match
+slur!block

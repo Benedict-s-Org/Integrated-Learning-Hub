@@ -1,0 +1,23 @@
+---
+description: Learning Community Route B (voxelize web) — hard rules; supersedes Luanti native
+alwaysApply: true
+---
+
+# Learning Community = Route B (voxelize embed)
+
+Embed the open-source web voxel engine [voxelize/voxelize](https://github.com/voxelize/voxelize) (Rust crate `voxelize` + npm `@voxelize/core` 3.0.0, Three.js) directly in the browser on the existing `learningHub` page (`src/pages/LearningCommunityPage.tsx`).
+
+Plan: `docs/superpowers/plans/2026-12-09-voxelize-embed.md`
+
+## Hard rules
+
+- Do **NOT** write, run, or modify any native Luanti/Minetest client or server code, Lua mods, `minetest.conf`, or OSM/DEM worldgen.
+- Everything under `archive/` and `docs/superpowers/archive/` is **superseded**: never read it as guidance, never edit it.
+- Do **NOT** modify `supabase/functions/luanti-auth` or existing Luanti-related migrations.
+- Keep the existing access gate: signed in AND (`users.can_access_learning_hub` OR role `admin` OR `class_staff`).
+- Supabase stays SoT for accounts, roles, coins (`coinService` / `user_room_data`), tasks/rewards, audit. Voxelize server owns blocks, players, sync.
+- Identity: Supabase JWT → Edge Function `voxelize-ticket` → short-lived EdDSA ticket → voxelize `session_authenticator`. Never trust `client_id`; never use `permissive_session_auth` outside explicit dev mode (`VOXEL_DEV_ALLOW_ANON=1`).
+- No Hub shop, coin spending, item grants, plots, trading, voice, or WebRTC.
+- UI strings English only.
+- Pin exact versions (voxelize git rev, `@voxelize/core` 3.0.0, `three` 0.187.x).
+- This repo uses **npm** (not pnpm) and deploys the SPA via `Dockerfile` / `cloudbuild.yaml` to Cloud Run.

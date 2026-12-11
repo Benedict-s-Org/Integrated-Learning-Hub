@@ -1,0 +1,42 @@
+{
+    "name":  "@voxelize/raycast",
+    "version":  "3.0.0",
+    "files":  [
+                  "dist"
+              ],
+    "main":  "./dist/index.js",
+    "module":  "./dist/index.mjs",
+    "exports":  {
+                    "require":  "./dist/index.js",
+                    "import":  "./dist/index.mjs",
+                    "types":  "./dist/index.d.ts"
+                },
+    "types":  "./dist/index.d.ts",
+    "scripts":  {
+                    "watch":  "cross-env NODE_ENV=development pnpm build --watch",
+                    "build":  "tsup src/index.ts --format cjs,esm --dts-resolve",
+                    "prepublishOnly":  "pnpm run build",
+                    "start":  "webpack serve --config example/webpack.config.js"
+                },
+    "repository":  "https://github.com/shaoruu/voxel-physics-engine.git",
+    "author":  "Ian Huang \u003c21ianh1@students.tas.tw\u003e",
+    "license":  "MIT",
+    "dependencies":  {
+                         "@voxelize/aabb":  "file:../aabb"
+                     },
+    "devDependencies":  {
+                            "@babel/core":  "^7.26.10",
+                            "@babel/preset-env":  "^7.26.9",
+                            "@types/gl-vec3":  "^1.1.4",
+                            "babel-loader":  "^8.4.1",
+                            "copy-webpack-plugin":  "^11.0.0",
+                            "file-loader":  "^6.2.0",
+                            "html-webpack-plugin":  "^5.6.3",
+                            "raw-loader":  "^4.0.2",
+                            "rimraf":  "^3.0.2",
+                            "three":  "^0.187.0",
+                            "webpack":  "^5.98.0",
+                            "webpack-cli":  "^4.10.0",
+                            "webpack-dev-server":  "^4.15.2"
+                        }
+}

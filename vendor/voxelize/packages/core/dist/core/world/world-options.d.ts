@@ -1,0 +1,578 @@
+import { ChunkRenderer } from "./chunk-renderer";
+import { CloudsOptions } from "./clouds";
+import { LocalLightsOptions } from "./local-lights/types";
+import { MemoryPressureOptions } from "./memory-pressure";
+import type { OrderIndependentTransparencyOptions } from "./order-independent-transparency";
+import type { WorldRenderEffects } from "./render-effects";
+import { SkyOptions } from "./sky";
+import type { VolumetricCloudsOptions } from "./volumetric-clouds";
+/**
+ * The client-side options to create a world. These are client-side only and can be customized to specific use.
+ */
+export type WorldClientOptions = {
+    /**
+     * The maximum chunk requests this world can request from the server per world update. Defaults to `12` chunks.
+     */
+    maxChunkRequestsPerUpdate: number;
+    /**
+     * The maximum amount of chunks received from the server that can be processed per world update.
+     * By process, it means to be turned into a `Chunk` instance. Defaults to `8` chunks.
+     */
+    maxProcessesPerUpdate: number;
+    /**
+     * The maximum voxel updates that can be sent to the server per world update. Defaults to `1000` updates.
+     */
+    maxUpdatesPerUpdate: number;
+    /**
+     * Client batches larger than this skip the optimistic local apply (with
+     * its per-frame relight) and stream straight to the server; the world
+     * catches up from the server's tick-batched echo. Keeps bulk edits
+     * (WorldEdit) from freezing the tab and guarantees the whole batch is on
+     * the wire before any reload. Defaults to `4000` updates.
+     */
+    maxOptimisticClientUpdates: number;
+    /**
+     * Server update batches larger than this are drained through the
+     * incremental per-frame update queue instead of being applied (and
+     * relit) synchronously in one shot. Defaults to `500` updates.
+     */
+    maxImmediateServerUpdates: number;
+    /**
+     * Milliseconds a light worker job may run before its worker is presumed
+     * dead (an OOMed worker dies without any error event) and replaced.
+     * Defaults to `20000`.
+     */
+    lightJobTimeoutMs: number;
+    /**
+     * Bytes of chunk copies the light workers may hold at once. A relight
+     * copies every chunk its light can reach, so jobs that would take the
+     * copies in flight past this wait for one to come back; a single job
+     * larger than the whole budget still runs, alone, with a warning.
+     * Defaults to 96 MB.
+     */
+    lightSnapshotBudgetBytes: number;
+    /**
+     * Milliseconds a mesh worker job may run before its worker is presumed
+     * dead and replaced. Defaults to `30000`.
+     */
+    meshJobTimeoutMs: number;
+    /**
+     * Chunk sections the mesh dispatcher may start in about a frame, air
+     * sections (which finish without a worker) included; the rest wait for
+     * the next frame. Workers are refilled as their jobs finish, so this only
+     * bounds the main thread's dispatch work. Defaults to `32`.
+     */
+    maxMeshesPerUpdate: number;
+    /**
+     * Regular (non-urgent) chunk mesh jobs running at once; each worker that
+     * finishes takes the next nearest section. More stream terrain in sooner
+     * and cost frame time: on a sprint flight (M5 Max) 2 drew a column about
+     * 0.9 s after it came into range where 1 took 1.7 s, for about a
+     * millisecond more a frame, and 3 or 4 doubled the slowest frames.
+     * Capped by the mesh worker pool. Defaults to `2`.
+     */
+    meshJobsInFlight: number;
+    /**
+     * How long, in milliseconds, a finished re-mesh of a section already on
+     * screen may wait for a ready neighbour to draw before it swaps in. The
+     * re-mesh removes the wall the section drew against that neighbour while
+     * it was missing, so swapping it in first opened a gap along the border.
+     * `0` swaps every re-mesh in on arrival, the old behaviour. Read on every
+     * apply, so it can be flipped for A/B timing. Defaults to `20000`, below
+     * the 30 s mesh-job watchdog the held job still counts against.
+     */
+    borderSwapHoldMs: number;
+    /**
+     * Mesh workers for the world's own chunks, never more than the device has
+     * cores. Each holds the mesher and its copy of the block registry (tens
+     * of megabytes), so a page that loads few chunks, or runs on a device
+     * short of memory, asks for fewer. Defaults to 4.
+     */
+    maxMeshWorkers: number;
+    /**
+     * Dedicated mesh workers reserved for client-originated voxel edits,
+     * never more than `maxMeshWorkers`.
+     */
+    maxUrgentMeshWorkers: number;
+    /**
+     * World Y under which distant chunks are left unmeshed, trading the terrain
+     * below it for a much larger render radius. Only chunks farther away than
+     * {@link nearDetailRadius} are culled; the ones around the player always mesh
+     * to the ground, and a chunk fills in the rest as the player approaches.
+     * `null` (the default) meshes everything everywhere.
+     *
+     * Culling leaves the underside of distant terrain open, so this is only
+     * invisible when something opaque sits over the cut — a cloud deck whose
+     * lowest surface is above the cut line. Set it above that and distant
+     * mountains read as hollow shells.
+     *
+     * For the same reason the cull applies only while the player is above this
+     * line. Underneath it the deck is no longer in the way, so the world meshes
+     * in full and gives up the range until they climb back over it.
+     *
+     * Only applies under {@link clientOnlyMeshing}; server-meshed worlds render
+     * what they are sent.
+     */
+    distantDetailCullBelowY: number | null;
+    /**
+     * Chunk radius within which every sub-chunk level is meshed regardless of
+     * {@link distantDetailCullBelowY}. Defaults to `10` chunks.
+     */
+    nearDetailRadius: number;
+    /**
+     * How far above {@link distantDetailCullBelowY} the player must climb before
+     * culling resumes, having dropped below it. Falling below the line always
+     * suspends culling immediately — the gap only delays switching it back on,
+     * so that standing at the line does not flip the two states frame by frame.
+     * Defaults to `8` blocks.
+     */
+    distantDetailCullHysteresis: number;
+    /**
+     * How many chunks may have their culled levels queued for meshing per world
+     * update. Refinement is spread over frames and ordered nearest-first so
+     * walking into a region never lands as one burst of mesh jobs. Defaults to
+     * `4` chunks.
+     */
+    maxDetailRefinementsPerUpdate: number;
+    /**
+     * Whether whole chunk subtrees are hidden while the camera cannot see them.
+     *
+     * three.js culls per mesh, but it pays to walk the scene graph first: every
+     * node is visited by the matrix pass and the culling pass whether or not it
+     * ends up drawn, and a wide render radius is tens of thousands of visits per
+     * frame. Testing one box per chunk and hiding the ones that miss lets the
+     * renderer skip those branches outright.
+     *
+     * Requires a camera to be passed to {@link World.update}; without one there
+     * is nothing to cull against and every chunk stays visible.
+     */
+    isCullingChunksByFrustum: boolean;
+    /**
+     * Blocks within which chunks stay visible even when the camera is looking
+     * away from them, because geometry behind the camera still casts shadows into
+     * the view. Defaults to `160` blocks, comfortably past the shadow cascades'
+     * 128-block reach; shorten it below that and near shadows start vanishing as
+     * the player turns.
+     *
+     * In blocks rather than chunks so that a world choosing a coarser chunk size
+     * does not silently pin hundreds of chunks visible.
+     */
+    chunkCullShadowSafeDistance: number;
+    /**
+     * Whether to hide chunk sections the camera provably cannot see through the
+     * terrain, walking the mesher-reported face-connectivity graph outward from
+     * the camera's own section (Sodium-style occlusion culling). An enclosed
+     * interior stops drawing the world around it. Requires
+     * {@link WorldClientOptions.isCullingChunksByFrustum}, since the walk also
+     * carries the frustum test.
+     */
+    isCullingChunksByOcclusion: boolean;
+    /**
+     * Whether a chunk joins the occlusion walk as open air from the moment it
+     * is requested, until its own connectivity lands. A chunk with no node
+     * blocks every path through it (the walk never turns back), so without
+     * this the open terrain behind each still-loading chunk was culled and
+     * popped in when the hole filled. `false` is the old behaviour; read when
+     * each request is issued.
+     */
+    isOcclusionOpenAtPendingChunks: boolean;
+    /**
+     * Whether the occlusion walk keeps running for a spectating (noclip)
+     * camera. A noclip camera can sit inside rock, where faces between solid
+     * voxels are never meshed and it sees straight through to whatever the
+     * walk would call hidden; so while any voxel the near plane can touch is
+     * opaque the walk steps aside for frustum-only culling, and everywhere
+     * else (open air, a cave it flew into) it culls exactly as it does for a
+     * walking player. `false` suspends occlusion for the whole flight, the
+     * old behaviour. Read every frame, so it can be flipped for A/B timing.
+     */
+    isCullingSpectatorByOcclusion: boolean;
+    /**
+     * Whether the occlusion walk also prunes sections past the fog's far edge,
+     * where every fragment already resolves to pure fog color.
+     */
+    isCullingChunksByFog: boolean;
+    /**
+     * Blocks past the fog far edge a section may reach before fog culling hides
+     * it, absorbing the difference between a section's center distance and the
+     * nearest fragment the fog actually shades.
+     */
+    fogCullSlack: number;
+    /**
+     * Block distance out to which plant decoration (grass tufts, flowers — any
+     * block the registry marks `isPlant`) is drawn. Beyond it those meshes are
+     * hidden. `null` (the default) draws them everywhere.
+     *
+     * Plants cannot share a mesh with the terrain: each species is its own
+     * double-sided alpha-tested material, so a chunk with grass and two flower
+     * species costs three extra draw calls no matter how few blocks are in them.
+     * Across a wide render disc that is most of the frame's draw calls spent on
+     * geometry a metre wide, which past a couple of hundred blocks covers well
+     * under a pixel.
+     *
+     * This hides whole meshes rather than fading them, so set it past the point
+     * where a tuft is still resolvable or the boundary reads as a moving edge in
+     * the ground cover.
+     */
+    plantDetailDistance: number | null;
+    /**
+     * Block distance out to which blocks' tufts ({@link Block.tufts}) are
+     * drawn; beyond it a chunk's tuft batch is hidden and its canopies are
+     * their plain cubes. `null` (the default) draws them everywhere. Like
+     * {@link plantDetailDistance} it hides whole sections rather than fading,
+     * so set it where a tuft's ragged edge no longer reads.
+     */
+    tuftDetailDistance: number | null;
+    /**
+     * Whether to use client-only meshing. When true, chunks are always meshed locally.
+     * When false, server-provided meshes are used for initial chunk load.
+     * Defaults to `true`.
+     */
+    clientOnlyMeshing: boolean;
+    /**
+     * The minimum light level even when sunlight and torch light levels are at zero. Defaults to `0.04`.
+     */
+    minLightLevel: number;
+    /**
+     * The fraction of the day that sunlight starts to appear. Defaults to `0.25`.
+     */
+    sunlightStartTimeFrac: number;
+    /**
+     * The fraction of the day that sunlight starts to disappear. Defaults to `0.7`.
+     */
+    sunlightEndTimeFrac: number;
+    /**
+     * The fraction of the day that sunlight takes to change from appearing to disappearing
+     * or disappearing to appearing. Defaults to `0.1`.
+     */
+    sunlightChangeSpan: number;
+    /**
+     * How long a requested chunk may go unanswered before the request is presumed
+     * lost and reissued, in milliseconds. Defaults to `5000`ms.
+     */
+    chunkRerequestIntervalMs: number;
+    /**
+     * How long a chunk may stay asked for with no data arriving before the
+     * world reports it as unanswered, in milliseconds. The request itself is
+     * retried every `chunkRerequestIntervalMs` meanwhile; the report names each
+     * stuck chunk once per interval while it stays stuck, with how often it
+     * was asked for and whether any request left this client. `0` turns the
+     * report off. Defaults to `60000`ms.
+     */
+    chunkRequestOverdueMs: number;
+    /**
+     * The default render radius of the world, in chunks. Change this through `world.renderRadius`. Defaults to `8` chunks.
+     */
+    defaultRenderRadius: number;
+    /**
+     * Fraction of render distance where horizon fog starts. Defaults to `0.45`.
+     */
+    fogNearRenderRatio: number;
+    /**
+     * Fraction of render distance where horizon fog fully hides terrain. Defaults to `0.78`.
+     */
+    fogFarRenderRatio: number;
+    /**
+     * A fixed fog distance in blocks, independent of `renderRadius`. `null`
+     * (the default) derives fog from `fogNearRenderRatio`/`fogFarRenderRatio`
+     * as before, so fog moves every time the radius changes. Set it to hold
+     * fog steady across radius changes — for example raising `renderRadius`
+     * for a vista capture without paying for fog pushed out to match. Always
+     * clamped to at most the current render distance (`world.fogDistance`,
+     * `World.getBaseFogRange`).
+     */
+    fogDistance: number | null;
+    /**
+     * How the block atlas samples at glancing angles. `"nearest"` (the
+     * default) is the original path: no mips, so a steep wall far from
+     * straight-on aliases into streaks because there is no lower-resolution
+     * level to fall back to. `"mip-aniso"` builds a full mip chain
+     * (`NearestMipmapNearestFilter` — each level stays hard-edged, only the
+     * level picked changes, so up-close texels stay exactly as crisp) plus
+     * anisotropy 4 for the glancing-angle case specifically. Costs a mip
+     * chain build per atlas upload and `gl.generateMipmap` after every
+     * animated-tile patch (`AtlasTexture.flushAnimationPatches`); A/B before
+     * defaulting a consumer to it. `World.setBlockTextureFiltering` flips it
+     * live for an A/B run without rebuilding the world.
+     */
+    blockTextureFiltering: "nearest" | "mip-aniso";
+    /**
+     * The default dimension to a single unit of a block face texture. If any texture loaded is greater, it will be downscaled to this resolution.
+     * Defaults to `8` pixels.
+     */
+    textureUnitDimension: number;
+    /**
+     * The flat colour {@link World.fillUnpaintedSurfaces} paints over a
+     * surface still wearing the magenta-and-black unknown checker when there
+     * is no better default to give it. A quiet warm grey by default, so a
+     * stage with a missing texture reads as unfinished rather than broken.
+     */
+    unpaintedFallbackColor: string;
+    /**
+     * The exponent applied to the ratio that chunks are loaded, which would then be used to determine whether an angle to a chunk is worth loading.
+     * Defaults to `8`.
+     */
+    chunkLoadExponent: number;
+    /**
+     * The options to create the sky. Defaults to `{}`.
+     */
+    skyOptions: Partial<SkyOptions>;
+    /**
+     * The options to create the clouds. Defaults to `{}`.
+     */
+    cloudsOptions: Partial<CloudsOptions>;
+    /**
+     * A volumetric cloud deck drawn beside (or instead of) the meshed one;
+     * `null` draws none. Change it live with `World.setVolumetricClouds`.
+     * Defaults to `null`.
+     */
+    volumetricCloudsOptions: Partial<VolumetricCloudsOptions> | null;
+    /**
+     * How far the far-terrain layer reaches past the viewer, in blocks, in a
+     * world that serves far terrain (`farTerrain` in its INIT options). `0`
+     * (the default) draws none. Change it through `world.farTerrainDistance`.
+     */
+    farTerrainDistance: number;
+    /**
+     * Linear RGB per class the world's far-terrain sampler emits, flattened
+     * (`[r0, g0, b0, r1, ...]`), for a world whose descriptor names no
+     * `materials` (with materials the layer paints each class from its
+     * blocks' textures). An empty palette (the default) draws every class
+     * grey.
+     */
+    farTerrainPalette: number[];
+    /** The far water plane's colour. Defaults to a deep sea blue. */
+    farTerrainWaterColor: string;
+    /** Top colour of far floating land, without a `skyMaterial`. */
+    farTerrainSkyTopColor: string;
+    /** Underside and wall colour of far floating land, without a `skyMaterial`. */
+    farTerrainSkySideColor: string;
+    /**
+     * With the far layer on, fog starts at this fraction of the render
+     * distance and closes at the far layer's edge, so loaded terrain stays
+     * nearly clear and the far layer fades into haze. Defaults to `0.6`.
+     */
+    farTerrainFogNearRatio: number;
+    /**
+     * With the far layer on, fog closes at this multiple of its reach. Past
+     * `1` the layer's far stretch stays partly clear (a range 850 blocks off
+     * is about half hazed at 1.6 with a 1024 reach) and the layer thins into
+     * the haze across its outer `farTerrainEdgeBand`. Defaults to `1`.
+     */
+    farTerrainFogFarRatio: number;
+    /**
+     * The outer share of the far layer's reach across which it thins into
+     * the haze, so its edge never cuts against the sky. Defaults to `0.1`.
+     */
+    farTerrainEdgeBand: number;
+    /**
+     * How many blocks of the loaded area's outer edge hand over to the far
+     * layer across a dithered band, up to half a chunk; 0 leaves the edge
+     * hard. Defaults to `0`: the band dithers by screen pixel, which
+     * shimmers as the view moves, and over anything standing off the ground
+     * (a floating island, a tall crown) it interleaves two different shapes.
+     */
+    farTerrainSeamBand: number;
+    /**
+     * Starting values for the chunk shading's numeric uniforms (their nodes
+     * are shared by every material, so they are set, never replaced).
+     * Defaults to `{}`.
+     */
+    chunkUniformValues: Partial<Record<keyof ChunkRenderer["uniforms"], number>>;
+    /**
+     * The threshold to force the server's time to the client's time. Defaults to `0.1`.
+     */
+    timeForceThreshold: number;
+    /**
+     * The interval between each time the world requests the server for its stats. Defaults to 500ms.
+     */
+    statsSyncInterval: number;
+    maxLightsUpdateTime: number;
+    /**
+     * Budgets, capacities, and quality tier of the local light emitter system
+     * (`world.localLights`). See {@link LocalLightsOptions} for the knobs;
+     * defaults make an unconfigured world pay nothing.
+     */
+    localLights: Partial<LocalLightsOptions>;
+    /**
+     * Whether to use web workers for light calculations. Defaults to true.
+     */
+    useLightWorkers: boolean;
+    /**
+     * Maximum concurrent light workers. Defaults to 2.
+     */
+    maxLightWorkers: number;
+    /**
+     * Maximum number of retries for stale light jobs before falling back to sync. Defaults to 3.
+     */
+    lightJobRetryLimit: number;
+    /**
+     * Whether to merge chunk geometries to reduce draw calls. Useful for mobile. Defaults to false.
+     */
+    mergeChunkGeometries: boolean;
+    /**
+     * Jobs allowed to wait for a free mesh or light worker before the oldest
+     * are shed. Dispatch is already gated on free worker slots, so this is the
+     * backstop that keeps a future caller from parking unbounded serialized
+     * chunk payloads in a pool queue. Defaults to `8`.
+     */
+    maxQueuedWorkerJobs: number;
+    /**
+     * Distinct voxels tracked by {@link World.getPreviousValueAt}. The history
+     * is a debugging convenience, not gameplay state, so it evicts oldest-first
+     * instead of growing with every voxel a session ever edits. Defaults to
+     * `4096`.
+     */
+    maxVoxelHistoryVoxels: number;
+    /**
+     * Previous values retained per voxel. Defaults to `4`.
+     */
+    maxVoxelHistoryPerVoxel: number;
+    /**
+     * Renderer heap watchdog thresholds. See {@link MemoryPressureOptions}.
+     */
+    memoryPressure: Partial<MemoryPressureOptions>;
+    /**
+     * Region buffer arenas for the shared-opaque chunk bucket. See
+     * {@link ChunkRegionArenasOptions}. `null` disables batching and keeps
+     * per-section meshes.
+     */
+    regionArenas: ChunkRegionArenasOptions | null;
+    /**
+     * Slots in the shared cutout buckets' sway-profile uniform table (one
+     * vec4 pair each). Slot 0 is reserved for "no sway", so a world can
+     * register one fewer distinct profile than this. Defaults to `16`.
+     */
+    swayProfileCapacity: number;
+    /**
+     * Per-frame time budget for applying completed regular mesh results on
+     * the main thread, in milliseconds. At least one result always applies
+     * per frame; the budget is checked after each apply. Urgent (player-edit)
+     * results and the initial join flow bypass the budget entirely.
+     * Defaults to `3`.
+     */
+    meshApplyBudgetMs: number;
+    /**
+     * Draw every blended surface order-independently (see
+     * {@link OrderIndependentTransparencyOptions}): water, glass, the
+     * translucent texels of any see-through block, and every transparent
+     * material in the world's scene, accumulated in any order and composited
+     * once. Requires the host to draw the world with `World.renderFrame` into
+     * a render target with a float depth texture; a frame that cannot
+     * accumulate says why and draws its layers in list order. `null` (the default) keeps the sorted pipeline: per-face
+     * sorting, medium bands and the per-pixel water side of glass.
+     */
+    orderIndependentTransparency: OrderIndependentTransparencyOptions | null;
+    /**
+     * The optional rendering effects the world starts with (see
+     * {@link WorldRenderEffects}; `World.setRenderEffects` switches them
+     * later). Defaults to `DEFAULT_WORLD_RENDER_EFFECTS` (the `medium`
+     * preset: glass panes on, translucent shadows off).
+     */
+    renderEffects: Partial<WorldRenderEffects>;
+};
+/**
+ * Tunables for the per-region `BatchedMesh` arenas that batch every
+ * section of a batched chunk bucket into a few multi-draw calls per region.
+ */
+export type ChunkRegionArenasOptions = {
+    /**
+     * The width and depth of a region, in chunk columns. Every section whose
+     * chunk falls inside the same region shares one `BatchedMesh`.
+     */
+    regionSizeInChunks: number;
+    /**
+     * Vertices a page of a region holds. A region is pages that never grow:
+     * one that fills opens another, so what one frame uploads when a region
+     * gains room is one page (about 9 MB at the default), never the whole
+     * region. Larger pages mean fewer draws, smaller ones smaller uploads; a
+     * section larger than a page gets a page of its own.
+     */
+    pageVertexCapacity: number;
+    /**
+     * Multiplier applied to a section's vertex/index count when reserving its
+     * arena slot, so small remeshes update in place instead of reallocating.
+     */
+    slotSlack: number;
+    /**
+     * Index capacity per vertex of capacity. Quad geometry uses six indices for
+     * every four vertices, hence the 1.5 default.
+     */
+    indexPerVertexRatio: number;
+};
+export declare const defaultWorldClientOptions: WorldClientOptions;
+/**
+ * The options defined on the server-side, passed to the client on network joining.
+ */
+export type WorldServerOptions = {
+    /**
+     * The number of sub-chunks that divides a chunk vertically.
+     */
+    subChunks: number;
+    /**
+     * The width and depth of a chunk, in blocks.
+     */
+    chunkSize: number;
+    /**
+     * The height of a chunk, in blocks.
+     */
+    maxHeight: number;
+    /**
+     * The maximum light level that propagates in this world, including sunlight and torch light.
+     */
+    maxLightLevel: number;
+    /**
+     * The minimum chunk coordinate of this world, inclusive.
+     */
+    minChunk: [number, number];
+    /**
+     * The maximum chunk coordinate of this world, inclusive.
+     */
+    maxChunk: [number, number];
+    /**
+     * The gravity of everything physical in this world.
+     */
+    gravity: number[];
+    /**
+     * The minimum bouncing impulse of everything physical in this world.
+     */
+    minBounceImpulse: number;
+    doesTickTime: boolean;
+    /**
+     * The air drag of everything physical.
+     */
+    airDrag: number;
+    /**
+     * The fluid drag of everything physical.
+     */
+    fluidDrag: number;
+    /**
+     * The density of the fluid in this world.
+     */
+    fluidDensity: number;
+    /**
+     * The time per day in seconds.
+     */
+    timePerDay: number;
+    /**
+     * The nominal water level of this world, in blocks.
+     */
+    waterLevel: number;
+    /**
+     * The server's world seed. Shared cosmetic randomness — the cloud deck, the
+     * shooting-star schedule — derives from it so every client of one world
+     * sees the same sky.
+     */
+    seed: number;
+    /**
+     * How far a player's voice carries, in blocks: where its distance falloff
+     * reaches silence. `null` or absent when the world has no voice (see
+     * `VoiceChat`).
+     */
+    voiceRange?: number | null;
+};
+/**
+ * The options to create a world. This consists of {@link WorldClientOptions} and {@link WorldServerOptions}.
+ */
+export type WorldOptions = WorldClientOptions & WorldServerOptions;
+//# sourceMappingURL=world-options.d.ts.map

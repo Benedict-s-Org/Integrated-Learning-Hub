@@ -1,0 +1,195 @@
+/**
+ * How flood block light (torches, lanterns, glowberries) turns into light
+ * on a surface: the single source for the chunk fragment, its local-light
+ * ownership math and every CPU mirror (entity light, the client's entity
+ * lighting utils). See docs/design/rendering/2026-09-23-block-light-
+ * illumination.md, steps 6 and 7.
+ *
+ * The flood stores 0..15 per channel and loses one level per block. The
+ * legacy map (smoothstep, gain 1.2, per-channel ACES) turned that into a
+ * flat plateau with a cliff at the edge, and walked every coloured light's
+ * hue to pure red as its weaker channels died first. The geometric map
+ * keeps a fixed `ratio` per level, so the decline is even block to block
+ * and a light keeps its hue while its channels are alive; the tone map
+ * preserves hue for block-lit fragments. Daylight is unchanged: every new
+ * term rides `torchDominance`, which is 0 in a sunlit frame.
+ *
+ * The chunk shading's TSL twin is shading/block-light.ts; change neither
+ * alone.
+ */
+export declare const BLOCK_LIGHT_TRANSFER: Readonly<{
+    /**
+     * Each flood level keeps this fraction of the one above it. The light is
+     * linear and the screen is not: 0.84 a level reads as 0.92 a level once
+     * displayed, so a torch's pool lay nearly flat from its foot to its edge
+     * and a field of torches lit as one even wash. 0.8 with the higher gain
+     * keeps the pool's reach and gives it a slope the eye can see.
+     */
+    ratio: 0.8;
+    /** Torch-light gain on the geometric curve. */
+    gain: 2.2;
+    /**
+     * White point of the tone map where block light dominates: what stands
+     * at a lamp's foot is lit a little past its own colour, so a lamp reads
+     * as a source and not as one more evenly lit patch. Daylight (dominance
+     * 0) keeps the fit's own white.
+     */
+    lampWhite: 1.2;
+    /**
+     * Knee in `torchBrightness / (torchBrightness + sunLuma + knee)`: the warm
+     * tint and hue-preserving tone map fade in over the outer levels of a
+     * light instead of snapping on at level 1.
+     */
+    dominanceKnee: 0.06;
+    /**
+     * Analytic kernel: a windowed inverse square with a core of
+     * `tightKernelCoreRatio x range`. A core of 0.2 x range falls off across a
+     * small room and still fades smoothly (0.3 lit a 5-block room nearly
+     * evenly): a
+     * tighter one (0.08, gain 5) painted a hot round disc around every flame
+     * and light cluster, which read as a halo with an edge. Tuned in-game
+     * against two small rooms, each lit by one warm fixed light.
+     */
+    tightKernelCoreRatio: 0.2;
+    tightKernelGain: 2;
+    /**
+     * Lamplight white balance: how far block light moves toward its own
+     * luminance before the warm tint. The eye adapts to a flame, so a
+     * 1750 K light reads warm, not a saturated orange cast.
+     */
+    adaptation: 0.13;
+    /**
+     * Lamp light (flood and analytic alike) on a face that looks down keeps
+     * this share: the baked flood has no direction, so a lamp's whole
+     * diamond lit the ceiling as brightly as the floor under it, and the
+     * ceiling read as the lit surface of the room. Swept in-game over 1,
+     * 0.75, 0.6 and 0.45 in a torch-lit room.
+     */
+    ceilingWeight: 0.6;
+    /**
+     * Hue of flood light: brightness follows the brightest channel down the
+     * `ratio` curve, and each other channel keeps `1 - gap / hueLevels` of
+     * it, `gap` its level difference from the brightest: an emitter's own
+     * channel ratios (12/7/2 -> 1 : 0.58 : 0.17, amber), constant with
+     * distance. Per-channel `ratio` decay pushed a light whose channels
+     * differ by many levels to salmon (the same emitter lit stone at
+     * G/R 0.34).
+     */
+    hueLevels: 12;
+    /**
+     * A light lights the ceiling it hangs under evenly: on down-facing faces
+     * less than `mountFar` blocks above it, its falloff is flat across its
+     * core instead of peaking over it. A cluster of hanging emitters painted
+     * a bright pool on its own ceiling.
+     */
+    mountNear: 0.5;
+    mountFar: 2.5;
+}>;
+/**
+ * One flood level (0..1 units): a channel below the peak fades its hue share
+ * in over this much of its own level, or over the peak itself when the peak
+ * is fainter, so the peak channel is never dimmed.
+ */
+export declare const BLOCK_LIGHT_HUE_RAMP_LEVEL: number;
+/** `15 log2(ratio)`: the geometric curve's exponent per unit of level. */
+export declare const BLOCK_LIGHT_LOG2_RATIO: number;
+/** `ratio^15`, subtracted so level 0 maps to exactly 0. */
+export declare const BLOCK_LIGHT_TAIL: number;
+/** Geometric per-level map: level 15 -> 1, each level down x `ratio`, 0 -> 0. */
+export declare const blockLightCurve: (level: number) => number;
+/**
+ * The curve for a flood colour (levels 0..1 per channel), as the chunk
+ * fragment evaluates it: brightness from the brightest channel, hue from the
+ * level gaps (see `hueLevels`). Writes `out`.
+ *
+ * A channel that has run out (level 0) while the brightest one is still
+ * lit has lost its gap, and with it its share: a lamp's blue ends seven
+ * levels before its red, its green three, so the last blocks of its pool
+ * went orange and then pure red. `fill` hands those channels a share back:
+ * the colour of the analytic lights around the point (their channel
+ * ratios, so a lamp's amber), weighted by how much of that colour lies on
+ * the flood's own brightest channel and capped by the most the dead channel
+ * could still hold (its gap is at least the peak). Channels still lit keep
+ * their own gap's share exactly, and a channel the fill also lacks stays
+ * dark, so a pure red light stays red. No fill (no analytic light near, the
+ * off tier): channels at 0 stay 0.
+ */
+export declare function blockLightCurveRGB(r: number, g: number, b: number, out: [number, number, number], fill?: readonly [number, number, number]): [number, number, number];
+/**
+ * A flood or hue peak under this is no light at all, only rounding: the
+ * tint's gate and its divisions share it. At level 0 the flood curve is
+ * `exp2(15 log2 ratio) - ratio^15`, which a GPU's f32 `exp2` leaves a hair
+ * over zero (1e-9 on SwiftShader). Gated at 0 with the shader's 1e-6
+ * division floor, that residue made a tint of residue / 1e-6, about 0.001:
+ * every analytic light where no flood reaches (a dynamic light out in the
+ * open) lit a thousandth of what it should.
+ */
+export declare const ANALYTIC_FILTER_TINT_FLOOR = 0.000001;
+/**
+ * What the stained glass between a lamp and a point takes from the lamp's
+ * analytic light there, per channel: the flood's hue at the point (`flood`,
+ * the curve's colour, `blockLightCurveRGB`) over the analytic lights' hue
+ * (`hue`), each over its brightest channel, clamped to 0..1. Writes `out`.
+ *
+ * The flood is filtered as it passes a block's `light_filter`; a lamp's
+ * analytic light is not (its shadows are depth only), and near the lamp it
+ * owns the light (the flood yields): through a ruby cage the flood is red
+ * and the lamp's light warm white, so a floor or a body in front of the cage
+ * took the white. Unfiltered, the flood keeps the lamp's hue (a light's
+ * analytic hue is the flood's at its core, `analyticColorFromLevels`, and
+ * the curve's hue rides the level gaps, which the flood keeps), so the tint
+ * is 1. No flood or no analytic hue: 1.
+ */
+export declare function analyticFilterTint(flood: readonly [number, number, number], hue: readonly [number, number, number], out: [number, number, number]): [number, number, number];
+/** The ACES fit the chunk fragment tone-maps its light multiplier through. */
+export declare const acesFit: (x: number) => number;
+/**
+ * Warm tint for flood light; saturated emitters keep their own hue. Gold
+ * rather than orange: under (1.05, 0.92, 0.75) on top of a torch's own
+ * amber, green crops went olive and soil went rust, and a lit field lost
+ * the colours that tell its plants apart.
+ */
+export declare const BLOCK_LIGHT_WARM_TINT: readonly [number, number, number];
+/**
+ * The warm tint for a torch colour, faded toward white by the torch light's
+ * saturation, so a coloured emitter is not pushed further toward red.
+ */
+export declare function blockLightWarmTint(torchR: number, torchG: number, torchB: number, out: [number, number, number]): [number, number, number];
+/**
+ * Lamplight white balance (mirrors the chunk fragment): block light moves
+ * toward its own luminance by `adaptation x torchDominance`, before the
+ * warm tint, so a flame reads warm rather than saturated. Daylight
+ * (dominance 0) is untouched. Writes `out`.
+ */
+export declare function blockLightAdapt(r: number, g: number, b: number, torchDominance: number, out: [number, number, number]): [number, number, number];
+/**
+ * The tone map: per-channel ACES in daylight, blending toward a
+ * hue-preserving ACES (every channel scaled by the peak's mapping, then
+ * rescaled to the per-channel result's luminance, times `lampWhite`) as
+ * block light dominates: the light keeps its colour, the room keeps its
+ * brightness. Writes `out`.
+ */
+export declare function blockLightToneMap(r: number, g: number, b: number, torchDominance: number, out: [number, number, number]): [number, number, number];
+/**
+ * Analytic falloff at `dist` for a light of `range`: a windowed inverse
+ * square with a core of `tightKernelCoreRatio x range`, 0 at and beyond the
+ * range.
+ */
+export declare function localLightFalloff(dist: number, range: number, 
+/** Squared distance for the inverse-square core (defaults to `dist`). */
+coreDistSq?: number): number;
+/**
+ * Distance a masked light's falloff is windowed by: its flood ends on the L1
+ * diamond of its range, so the window runs to the larger of the Euclidean
+ * and L1 distances and reaches zero exactly where the mask would otherwise
+ * cut. Mirrors `localLightSurface`.
+ */
+export declare function maskedWindowDistance(dist: number, dx: number, dy: number, dz: number): number;
+/**
+ * Default analytic colour of an emitter whose flood levels are `r, g, b`:
+ * each channel below the brightest keeps its share of the flood's hue (see
+ * `hueLevels`), so the analytic hue at a light's core equals the flood's
+ * hue there.
+ */
+export declare function analyticColorFromLevels(r: number, g: number, b: number): [number, number, number];
+//# sourceMappingURL=block-light-transfer.d.ts.map

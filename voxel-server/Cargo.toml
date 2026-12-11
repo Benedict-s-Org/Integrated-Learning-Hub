@@ -1,0 +1,32 @@
+[package]
+name = "lc-voxel-server"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Learning Community voxelize server (Route B)"
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "lc-voxel-server"
+path = "src/main.rs"
+
+[dependencies]
+actix-cors = "0.7"
+actix-web = "4"
+dashmap = "6"
+hashbrown = "0.14"
+jsonwebtoken = { version = "9", features = ["use_pem"] }
+log = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+specs = { version = "0.20.0", features = ["specs-derive", "serde"] }
+voxelize = { git = "https://github.com/voxelize/voxelize", rev = "016e4e74a3d73f7bd5dc007010c2da963f083ea7" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["sync"] }
+
+[build-dependencies]
+serde_json = "1"

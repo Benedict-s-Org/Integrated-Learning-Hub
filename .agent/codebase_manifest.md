@@ -28,7 +28,7 @@ Waves 1–4 done (shell + Login/practice/Class Dashboard/admin modals + Essay Ma
 | **Homework Records** | `AdminHomeworkRecordPage.tsx` - Bulk assignment marking & coin awards. | L73-L77 |
 | **Super Admin** | `SuperAdminPanel.tsx` - Granular roles & student re-assignment. | L78-L83 |
 | **Unified Assignments** | `UnifiedAssignments.tsx` - Automated student To-Do lists. | L84-L88 |
-| **Learning Community (Luanti)** | `LearningCommunityPage.tsx` + `luanti-auth` — Hub join credentials; isometric Memory Palace retired from student entry (Stage 1). | L89-L98 |
+| **Learning Community (Route B / Voxelize)** | `LearningCommunityPage.tsx` — embed `@voxelize/core` in-browser; ticket via `voxelize-ticket` (planned). Legacy Luanti native archived. | L89-L98 |
 | **Memory Palace (legacy)** | `MemoryPalacePage.tsx` — Isometric room/city/region kept in repo for admin tooling until Stage 4 archive. | L99-L105 |
 | **Phonics Ecosystem** | `PhonicsDashboard.tsx` - Unified tool for audio generation and Sound Wall management. | L96-L101 |
 | **Memorization / Saved** | `SavedContent.tsx` - Difficulty-gated memorization texts. | L102-L108 |
@@ -162,16 +162,15 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Mechanism**: Sorts by due date. Overdue items are flagged visually. If clicked, directly routes the `AppState` state machine into that specific module (Spelling, Proofreading, Memorization).
 - **Assignment Distribution Filters**: All teacher assign interfaces (`MemorizationAssignment.tsx`, `ProofreadingAssignment.tsx`, `SavedPractices.tsx`, `PracticeAssignment.tsx`, `ReadingAssignmentModal.tsx`, `SetAssignmentModal.tsx`, `StudyPlanModal.tsx`) feature standardized class and search filters (supporting "All Classes", individual classes, and "Unassigned" users) with filtered selection controls. Legacy Assign buttons still write legacy tables and sync into the hub. Paragraph Memorization Assign Content (`MemorizationAssignment.tsx` v1.1.0) also edits existing `memorization_assignments` rows (status, due date, bulk due, unassign) so `trg_sync_memorization_assignments_hub` mirrors into `public.assignments`.
 
-### Learning Community → Luanti (Stage 1)
-- **Student entry**: Nav `learningHub` → `src/pages/LearningCommunityPage.tsx` (replaces isometric Memory Palace for students).
-- **Design / plan**: `docs/superpowers/specs/2026-10-28-luanti-learning-community-design.md`, `docs/superpowers/plans/2026-10-28-luanti-community-stage1.md`.
-- **Tables**: `luanti_accounts`, `luanti_join_secrets`, `admin_audit_log` (migration `20261028000000_luanti_community_foundation.sql`).
-- **Edge Function**: `supabase/functions/luanti-auth` — `mint-join` (JWT), `auth-sync` / `record-login` (service secret).
-- **Client service**: `src/services/luantiAuthService.ts`.
-- **Luanti**: `luanti/docker-compose.yml`, mod `luanti/mods/lh_auth` polls auth-sync and registers a custom auth handler.
-- **Env**: `LUANTI_SERVICE_SECRET`, `LUANTI_SERVER_HOST`/`PORT`, optional `VITE_LUANTI_SERVER_HOST`/`VITE_LUANTI_SERVER_PORT`.
-- **Hardening**: Hub-only `create_auth`; established auth cache for reconnect; one unused secret index; `config.toml` `luanti-auth`; constant-time secret compare; join wait hint (~3s).
-- **Later stages**: economy/shop (2), private plots (3), Tuen Mun OSM/DEM (4), admin hardening (5).
+### Learning Community → Route B (Voxelize web embed)
+- **Student entry**: Nav `learningHub` → `src/pages/LearningCommunityPage.tsx` (access gate unchanged: signed in + `can_access_learning_hub` | admin | class_staff).
+- **Active plan**: `docs/superpowers/plans/2026-12-09-voxelize-embed.md`. Cursor rule: `.cursor/rules/voxelize-route-b.mdc`.
+- **Architecture**: Browser embeds `@voxelize/core` 3.0.0 + Three.js; Rust `voxel-server/` (crate `voxelize`, pinned git rev) owns blocks/players/sync. Supabase remains SoT for accounts, roles, coins, tasks/rewards, audit.
+- **Identity (planned)**: Supabase JWT → Edge Function `voxelize-ticket` → short-lived EdDSA ticket → voxelize `session_authenticator`. Never trust client `client_id`; no `permissive_session_auth` outside explicit dev mode.
+- **Out of scope**: Hub shop / coin spend / item grants / plots / trading / voice / WebRTC; native Luanti/Minetest; OSM/DEM worldgen.
+- **Legacy (do not modify or run)**: `archive/luanti-native/` (was `luanti/`); docs under `docs/superpowers/archive/luanti-native/`. `.cursorignore` excludes both archive trees.
+- **Still in place until Phase 3/5**: `src/services/luantiAuthService.ts`, `supabase/functions/luanti-auth`, migrations `luanti_accounts` / `luanti_join_secrets` (do not delete).
+- **Deploy note**: Hub SPA via npm + `Dockerfile` / `cloudbuild.yaml` → Cloud Run; Voxelize server is a long-running VM (Compose), not Cloud Run.
 
 ### Memory Palace (legacy isometric)
 - **Path**: `src/pages/MemoryPalacePage.tsx` (no longer routed from `learningHub`).
@@ -275,6 +274,13 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
   - **Two-Step Coin Revert Mechanism**: Because `morning_duty_logs` is separate from `student_records`, the RPC `upsert_morning_duty_log` is designed to be self-healing. When a status changes, it first **reverts** the previous coin reward stored in `morning_duty_logs.coins_awarded` (pushing a negative `student_record`), and then **adds** the new coin reward.
 - **Gotcha / Danger Zone**: The "Revert" button in the general Progress Log (`AdminUsersPage` / `AdminProgressPage`) ONLY deletes `student_records`. It does NOT update `morning_duty_logs`. Therefore, admins must ONLY change morning duty status via the Morning Duties Console. Reverting them via the Progress Log creates orphaned statuses and desyncs `daily_counts`.
 - **Class PIN System**: `set_class_duty_pin` and `verify_class_duty_pin` use `pgcrypto` to allow students/prefects to independently mark their handbooks without admin override.
+
+### Progress Log Sheet Sync
+- **Edge Function**: `progress-log-sheet-sync` (`supabase/functions/progress-log-sheet-sync/`). Spec/plan: `docs/superpowers/specs/2026-12-09-progress-log-google-sheet-sync-design.md`.
+- **Secrets**: `PROGRESS_LOG_SYNC_CRON_SECRET` (invoke via `x-cron-secret` or `Authorization: Bearer`); `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_DRIVE_FOLDER_ID`; optional `PROGRESS_LOG_DRIVE_FOLDER_ID`.
+- **Drive layout**: School Shared Drive folder **Progress Log Record** (name lookup under `GOOGLE_DRIVE_FOLDER_ID` unless override id set). One file per active class: `Progress Log — {className}`; daily overwrite (version history in Google).
+- **Schedule**: **17:00 Asia/Hong_Kong** = **`0 9 * * *` UTC**. **Primary:** Supabase Dashboard → Edge Functions → `progress-log-sheet-sync` → Schedules (cron + `x-cron-secret` header). **Optional:** `supabase/migrations/20261209110000_schedule_progress_log_sheet_sync.sql` registers `progress-log-sheet-sync-daily` via `pg_cron`/`pg_net` only when `app.settings.supabase_url` and `app.settings.progress_log_sync_cron_secret` are set on the database.
+- **dryRun**: `?dryRun=1` on invoke — builds grids and returns preview rows; skips Google Drive/Sheets writes.
 
 ### DB & RPCs (L158-L164)
 - **coin_transactions / student_records**: Unifies all point changes. 
