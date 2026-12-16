@@ -1041,8 +1041,18 @@ export function ClassDashboardPage() {
 
         if (!isHomeworkReason) return true;
 
+        // Morning-duty statuses (交齊 / 欠) are owned by upsert_morning_duty_log, which
+        // already adjusts coins via delta against morning_duty_logs.coins_awarded.
+        // Calling revert first used to wipe student_records while leaving coins_awarded
+        // set, so the next upsert thought coins were already paid and awarded nothing.
+        const isMorningDutyReason =
+            reason === REWARD_REASONS.COMPLETE_ALL_HOMEWORK ||
+            reason === REWARD_REASONS.MISSING_HOMEWORK ||
+            reason.startsWith('功課:');
+
         // Today's start in HK time
         const todayStart = getHKTodayStartISO();
+        const today = getHKTodayString();
 
         const { data: existingRecords, error: fetchError } = await supabase
             .from('student_records')
@@ -1056,21 +1066,60 @@ export function ClassDashboardPage() {
             return true;
         }
 
+        const { data: dutyLog } = await supabase
+            .from('morning_duty_logs')
+            .select('status, coins_awarded')
+            .eq('student_id', studentId)
+            .eq('log_date', today)
+            .maybeSingle();
+
+        const hasDutyClaim =
+            !!dutyLog &&
+            ((dutyLog.coins_awarded ?? 0) > 0 ||
+                dutyLog.status === 'submitted' ||
+                dutyLog.status === 'missing');
+
+        if (isMorningDutyReason) {
+            const hasStatusRecords =
+                existingRecords?.some(
+                    (rec) =>
+                        rec.message.includes('交齊功課') ||
+                        rec.message.includes('欠功課') ||
+                        rec.message.startsWith('功課:'),
+                ) ?? false;
+
+            if (hasStatusRecords || hasDutyClaim) {
+                const confirmChange = window.confirm(
+                    'You already have an existing homework status for today. Do you want to overwrite it?',
+                );
+                if (!confirmChange) return false;
+            }
+
+            // When real student_records exist, revert them first. The RPC now also
+            // syncs morning_duty_logs.coins_awarded so upsert can re-award correctly.
+            // If only a stale duty-log claim remains (no records), skip revert and let
+            // upsert_morning_duty_log self-heal the desync.
+            if (hasStatusRecords) {
+                const { error: revertError } = await (supabase as any).rpc('revert_homework_record', {
+                    p_student_id: studentId,
+                    p_new_reason: reason,
+                });
+
+                if (revertError) {
+                    console.error('Error reverting homework records:', revertError);
+                    alert(`Failed to reset previous records: ${revertError.message}`);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         if (existingRecords && existingRecords.length > 0) {
-            const isMaster = reason === REWARD_REASONS.COMPLETE_ALL_HOMEWORK;
-            const isHomeworkStatus = reason === REWARD_REASONS.MISSING_HOMEWORK || reason.startsWith('功課:');
             const isHandbook = reason === REWARD_REASONS.HANDBOOK_ENTRY;
 
             // Determine if any existing records conflict with the new one
             const conflictingRecords = existingRecords.filter(rec => {
-                if (isMaster) {
-                    // '交齊功課' only warns if another '交齊功課' record already exists
-                    return rec.message.includes('交齊功課');
-                }
-                if (isHomeworkStatus) {
-                    // Homework status conflicts with '交齊功課' or other homework status records
-                    return rec.message.includes('交齊功課') || rec.message.includes('欠功課') || rec.message.startsWith('功課:');
-                }
                 if (isHandbook) {
                     // Handbook conflicts with '交齊功課' or other handbook records
                     return rec.message.includes('交齊功課') || rec.message.includes('寫手冊');
