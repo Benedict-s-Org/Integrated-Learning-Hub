@@ -97,6 +97,11 @@ jobs:
   frontend:
     name: frontend (vite build, vitest, tsc src/voxel)
     runs-on: ubuntu-latest
+    env:
+      # Dummy Hub Supabase values so vitest can import createClient without secrets.
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: test-anon-key
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v4
 
