@@ -175,7 +175,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
   let started = false;
   let state: VoxelClientState = 'idle';
   let animationFrameId: number | null = null;
-  let containerEl: HTMLElement | null = null;
   let canvasEl: HTMLCanvasElement | null = null;
   let removeDomListeners: (() => void) | null = null;
   let disconnectControls: (() => void) | null = null;
@@ -357,7 +356,8 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       /* ignore */
     }
     try {
-      renderer?.forceContextLoss?.();
+      const lossy = renderer as { forceContextLoss?: () => void } | null;
+      lossy?.forceContextLoss?.();
     } catch {
       /* ignore */
     }
@@ -398,7 +398,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       }
     }
     canvasEl = null;
-    containerEl = null;
 
     try {
       mesherWorker?.terminate();
@@ -436,7 +435,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       return;
     }
     started = true;
-    containerEl = container;
 
     try {
       setState('fetchingTicket');
@@ -502,14 +500,17 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
         const animate = (timestamp?: number) => {
           if (disposed || !world || !renderer || !camera) return;
           animationFrameId = raf(animate);
+          // Test-engine and production World share this loop; cast through the
+          // loose test signature so position/renderer unions type-check.
+          const frameWorld = world as VoxelTestEngine['world'];
           if (world.isInitialized) {
-            world.update?.(
+            frameWorld.update?.(
               controls!.object.position,
               camera.getWorldDirection(new THREE.Vector3()),
             );
             controls?.update?.();
           }
-          world.renderFrame?.(renderer, camera, null);
+          frameWorld.renderFrame?.(renderer, camera, null);
           void timestamp;
         };
         animate();

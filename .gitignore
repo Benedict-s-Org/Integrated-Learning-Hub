@@ -73,6 +73,17 @@ voxel/data/
 voxel-server/data/
 *.pem
 
+# Shared voxel registries (blocks / denial copy) must be commit-able despite root `*.json`.
+!shared/
+!shared/voxel/
+!shared/voxel/**
+!shared/voxel/**/*.json
+
+# Voxel server config JSON (zones) must be commit-able despite root `*.json`.
+!voxel-server/config/
+!voxel-server/config/**
+!voxel-server/config/**/*.json
+
 # Vendored @voxelize/core pin: built package dist + JSON must be commit-able
 # despite root `dist` / `*.json` ignores (file: dependency needs dist/).
 !vendor/voxelize/

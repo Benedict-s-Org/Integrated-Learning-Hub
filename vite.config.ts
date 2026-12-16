@@ -120,6 +120,13 @@ export default defineConfig(async ({ mode }) => {
       globals: true,
       environment: 'jsdom',
       setupFiles: './src/test/setup.ts',
+      // createClient throws if URL is missing; keep local/CI vitest runnable without secrets.
+      env: {
+        VITE_SUPABASE_URL:
+          process.env.VITE_SUPABASE_URL || 'http://127.0.0.1:54321',
+        VITE_SUPABASE_ANON_KEY:
+          process.env.VITE_SUPABASE_ANON_KEY || 'test-anon-key',
+      },
     },
     build: {
       chunkSizeWarningLimit: 1000,

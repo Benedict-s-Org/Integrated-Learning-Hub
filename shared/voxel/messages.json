@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "denied": {
+    "protected": "Protected",
+    "not_owner": "Not your block",
+    "outside_zone": "Outside build zone",
+    "height_limit": "Build height limit reached",
+    "block_not_allowed": "You can't use this block",
+    "rate_limited": "Slow down a little",
+    "ownership_error": "Could not save your block. Please try again.",
+    "maintenance": "Building is paused for maintenance."
+  }
+}

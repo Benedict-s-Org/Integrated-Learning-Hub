@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "world": "lc-mvp",
+  "updatedAt": "2026-12-09T00:00:00+08:00",
+  "defaultKind": "protected",
+  "zones": [
+    {
+      "id": "spawn",
+      "kind": "spawn",
+      "label": "Spawn Plaza",
+      "min": [-24, 0, -24],
+      "max": [23, 63, 23]
+    },
+    {
+      "id": "build-a",
+      "kind": "build",
+      "label": "Build Zone A",
+      "min": [40, 1, -24],
+      "max": [87, 48, 23],
+      "floor": "zone_floor_a",
+      "maxHeight": 48
+    },
+    {
+      "id": "build-b",
+      "kind": "build",
+      "label": "Build Zone B",
+      "min": [-88, 1, -24],
+      "max": [-41, 48, 23],
+      "floor": "zone_floor_b",
+      "maxHeight": 48
+    },
+    {
+      "id": "build-c",
+      "kind": "build",
+      "label": "Build Zone C",
+      "min": [-24, 1, 40],
+      "max": [23, 48, 87],
+      "floor": "zone_floor_c",
+      "maxHeight": 48
+    },
+    {
+      "id": "build-d",
+      "kind": "build",
+      "label": "Build Zone D",
+      "min": [-24, 1, -88],
+      "max": [23, 48, -41],
+      "floor": "zone_floor_d",
+      "maxHeight": 48
+    },
+    {
+      "id": "lake",
+      "kind": "protected",
+      "label": "Lake",
+      "min": [100, 0, 100],
+      "max": [127, 20, 127]
+    }
+  ]
+}

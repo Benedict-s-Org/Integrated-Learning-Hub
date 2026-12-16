@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# Build context is voxel-server/ (see voxel/docker-compose.yml).
+# Build context is the repository root (see voxel/docker-compose.yml).
+# Needs voxel-server/ plus sibling shared/voxel for include_str! and build.rs.
 # lc-voxel-server listens on VOXEL_BIND_ADDR (default 127.0.0.1).
 # Compose sets VOXEL_BIND_ADDR=0.0.0.0 so Caddy can reach it.
 
@@ -14,8 +15,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
-COPY src ./src
+COPY voxel-server/Cargo.toml voxel-server/Cargo.lock voxel-server/build.rs ./
+COPY voxel-server/src ./src
+COPY voxel-server/config ./config
+COPY shared /shared
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \

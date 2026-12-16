@@ -48,6 +48,13 @@ function makeMockClient(overrides?: {
       listeners[event].add(cb);
       return () => listeners[event].delete(cb);
     },
+    debug: {
+      updateVoxel: vi.fn(),
+      peerCount: () => 0,
+      isDisposed: () => false,
+      hasLiveSocket: () => false,
+      getClientId: () => null,
+    },
   };
 
   return { client, dispose, emit };
