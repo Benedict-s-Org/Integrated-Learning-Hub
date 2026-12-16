@@ -36,6 +36,11 @@ import { markListedHomeworkHandedIn, syncPartialMissingHomeworkTicks } from '@/l
 import { HomeworkMakeupModal } from '@/components/admin/homework/HomeworkMakeupModal';
 import { loadOutstandingHomeworkForStudent } from '@/lib/homework/loadOutstandingHomework';
 import type { OutstandingHomeworkItem } from '@/lib/homework/outstandingHomework';
+import {
+    isMorningDutyHomeworkReason,
+    shouldConfirmMorningDutyOverwrite,
+    shouldRevertBeforeMorningDutyUpsert,
+} from '@/lib/homework/morningDutyAward';
 import { fetchManagedClassIds, filterToManagedClasses, resolveManagedClassIds } from '@/lib/staff/managedClasses';
 import { coinService } from '@/services/coinService';
 import { useDocumentPiP } from '@/hooks/useDocumentPiP';
@@ -1041,15 +1046,6 @@ export function ClassDashboardPage() {
 
         if (!isHomeworkReason) return true;
 
-        // Morning-duty statuses (交齊 / 欠) are owned by upsert_morning_duty_log, which
-        // already adjusts coins via delta against morning_duty_logs.coins_awarded.
-        // Calling revert first used to wipe student_records while leaving coins_awarded
-        // set, so the next upsert thought coins were already paid and awarded nothing.
-        const isMorningDutyReason =
-            reason === REWARD_REASONS.COMPLETE_ALL_HOMEWORK ||
-            reason === REWARD_REASONS.MISSING_HOMEWORK ||
-            reason.startsWith('功課:');
-
         // Today's start in HK time
         const todayStart = getHKTodayStartISO();
         const today = getHKTodayString();
@@ -1066,20 +1062,16 @@ export function ClassDashboardPage() {
             return true;
         }
 
-        const { data: dutyLog } = await supabase
-            .from('morning_duty_logs')
-            .select('status, coins_awarded')
-            .eq('student_id', studentId)
-            .eq('log_date', today)
-            .maybeSingle();
+        // 交齊 / 欠: upsert_morning_duty_log is the only coin source. Confirm overwrite,
+        // but never revert first (that desynced coins_awarded and silently under-awarded).
+        if (isMorningDutyHomeworkReason(reason)) {
+            const { data: dutyLog } = await supabase
+                .from('morning_duty_logs')
+                .select('status, coins_awarded')
+                .eq('student_id', studentId)
+                .eq('log_date', today)
+                .maybeSingle();
 
-        const hasDutyClaim =
-            !!dutyLog &&
-            ((dutyLog.coins_awarded ?? 0) > 0 ||
-                dutyLog.status === 'submitted' ||
-                dutyLog.status === 'missing');
-
-        if (isMorningDutyReason) {
             const hasStatusRecords =
                 existingRecords?.some(
                     (rec) =>
@@ -1088,28 +1080,22 @@ export function ClassDashboardPage() {
                         rec.message.startsWith('功課:'),
                 ) ?? false;
 
-            if (hasStatusRecords || hasDutyClaim) {
+            if (
+                shouldConfirmMorningDutyOverwrite({
+                    hasStatusRecords,
+                    dutyStatus: dutyLog?.status,
+                    coinsAwarded: dutyLog?.coins_awarded,
+                })
+            ) {
                 const confirmChange = window.confirm(
                     'You already have an existing homework status for today. Do you want to overwrite it?',
                 );
                 if (!confirmChange) return false;
             }
 
-            // When real student_records exist, revert them first. The RPC now also
-            // syncs morning_duty_logs.coins_awarded so upsert can re-award correctly.
-            // If only a stale duty-log claim remains (no records), skip revert and let
-            // upsert_morning_duty_log self-heal the desync.
-            if (hasStatusRecords) {
-                const { error: revertError } = await (supabase as any).rpc('revert_homework_record', {
-                    p_student_id: studentId,
-                    p_new_reason: reason,
-                });
-
-                if (revertError) {
-                    console.error('Error reverting homework records:', revertError);
-                    alert(`Failed to reset previous records: ${revertError.message}`);
-                    return false;
-                }
+            if (shouldRevertBeforeMorningDutyUpsert()) {
+                // Intentionally unreachable — kept as a hard guard for future edits.
+                return false;
             }
 
             return true;
@@ -1235,6 +1221,32 @@ export function ClassDashboardPage() {
                     p_event_type: 'status_change'
                 });
                 if (error) throw error;
+
+                // Fail loudly if duty log claims coins but no matching award record exists.
+                const expectedCoins = mdStatus === 'submitted' ? 20 : 10;
+                const { data: verifyLog } = await supabase
+                    .from('morning_duty_logs')
+                    .select('coins_awarded, status')
+                    .eq('student_id', studentId)
+                    .eq('log_date', today)
+                    .maybeSingle();
+                const { count: awardRecordCount } = await supabase
+                    .from('student_records')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('student_id', studentId)
+                    .gte('created_at', getHKTodayStartISO())
+                    .or(
+                        'message.like.完成班務（交齊功課）%,message.like.完成班務（欠功課）%,message.like.完成班務（寫手冊）%,message.like.功課:%',
+                    );
+                if (
+                    (verifyLog?.coins_awarded ?? 0) > 0 &&
+                    (awardRecordCount ?? 0) === 0
+                ) {
+                    throw new Error(
+                        `Homework status saved but coin award is missing (expected about ${expectedCoins}). Please try again.`,
+                    );
+                }
+
                 const student = Object.values(groupedUsers).flat().find((user) => user.id === studentId);
                 const studentClass = student?.class || activeClass || '';
                 try {
