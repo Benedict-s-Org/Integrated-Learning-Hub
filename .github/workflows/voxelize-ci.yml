@@ -62,7 +62,8 @@ jobs:
 
       - name: docker build (voxel/Dockerfile)
         working-directory: ${{ github.workspace }}
-        run: docker build -f voxel/Dockerfile -t lc-voxel-server:ci voxel-server
+        run: docker build -f voxel/Dockerfile -t lc-voxel-server:ci .
+
 
   # PLAN 5.2 — fail-closed ticket / Origin / transport checks against a live binary.
   voxel-security:
@@ -97,6 +98,11 @@ jobs:
   frontend:
     name: frontend (vite build, vitest, tsc src/voxel)
     runs-on: ubuntu-latest
+    env:
+      # Dummy Hub Supabase values so vitest can import createClient without secrets.
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: test-anon-key
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v4
 
@@ -113,8 +119,9 @@ jobs:
       - name: npx vite build
         run: npx vite build
 
-      - name: vitest
-        run: npx vitest run
+      # Voxelize CI only: full Hub suite needs live Supabase / integration env.
+      - name: vitest (src/voxel + homework guards)
+        run: npx vitest run src/voxel src/test/homework src/test/services/voxelTicketService.test.ts
 
       # Scoped typecheck: only fail on errors under src/voxel/**
       - name: tsc --noEmit (src/voxel only)

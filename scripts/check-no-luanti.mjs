@@ -55,6 +55,8 @@ const ALLOW_DIR_PREFIXES = [
 const ALLOW_FILES = new Set([
   // Mentions superseded Route A by design
   'docs/superpowers/plans/2026-12-09-voxelize-embed.md',
+  // Acceptance matrix documents the guard / CI job names (banned tokens by design)
+  'docs/superpowers/plans/2026-12-09-voxelize-acceptance.md',
   // Self + CI entrypoints (script path / job names contain the banned tokens)
   'scripts/check-no-luanti.mjs',
   // Phase 1 residuals — drop when cleaned up

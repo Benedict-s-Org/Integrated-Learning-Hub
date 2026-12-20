@@ -1,5 +1,5 @@
 # Local / VM stack for lc-voxel-server.
-# Build context is the sibling voxel-server crate.
+# Build context is the repository root (voxel-server + shared/voxel for include_str!).
 # Do not publish port 4000. Caddy is the only public listener.
 # The release image refuses VOXEL_DEV_ALLOW_ANON; use ticket public keys instead.
 # World data: voxel-data → /data. Daily backups: voxel-backups → /backups.
@@ -9,8 +9,9 @@ name: lc-voxel
 services:
   voxel-server:
     build:
-      context: ../voxel-server
-      dockerfile: ../voxel/Dockerfile
+      context: ..
+      dockerfile: voxel/Dockerfile
+
     restart: unless-stopped
     environment:
       VOXEL_BIND_ADDR: "${VOXEL_BIND_ADDR:-0.0.0.0}"
