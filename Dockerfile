@@ -22,6 +22,8 @@ COPY . .
 
 # Production image: Vite only. Full `npm run build` also runs tsc and currently
 # fails on existing type errors, which blocks Cloud Build / Cloud Run deploys.
+# Default Node heap (~2 GB) OOMs while rendering this production bundle.
+ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN npx vite build
 
 # Production stage - serve static files with nginx
