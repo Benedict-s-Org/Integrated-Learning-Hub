@@ -357,6 +357,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
     - **Pressure Gate**: Guide mascot (Cat) pauses if the student's pressure is too light.
     - **Scoring**: Rhythm-based judgements (Perfect/Miss) and "Gentle Writer" bonuses.
   - **Admin Recorder**: `ExerciseRecorder.tsx` allows admins to demonstrate paths with "Magnetic Snapping" to template ink.
+  - **Cursive MVP (local only)**: List card `MVP: letter c (66 BPM)` opens `CursiveMvpPlayer.tsx`. Uses four-line grid units, letter blueprint `letterBlueprints/c_lower.ts`, an `AudioContext` master clock with a 4-beat count-in, approach circles, a guide orb, and local Awesome/Great/Nice/Keep Going judgements. Single-pointer gate only. No Supabase write. Font underlay reserved for later.
 - **Data**: Exercises stored in `cursive_exercises`; student attempts and "Gentle" stats in `cursive_attempts`.
 
 ### Exam Paper Formatter (L231-L245)
