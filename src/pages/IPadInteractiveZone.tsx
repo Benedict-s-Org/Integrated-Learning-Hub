@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import { FingerTraining } from '../components/ipad/FingerTraining';
 import { CursiveExerciseList } from '../components/ipad/CursivePractice/CursiveExerciseList';
 import { CursivePlayer } from '../components/ipad/CursivePractice/CursivePlayer';
+import { CursiveMvpPlayer } from '../components/ipad/CursivePractice/CursiveMvpPlayer';
+import { MVP_LETTER_C_ID } from '../components/ipad/CursivePractice/mvp/rhythmClockMath';
 import { CursiveSetupHub } from '../components/ipad/CursiveSetup/CursiveSetupHub';
 import { Hand, PenTool, ArrowRight, Tablet, Settings } from 'lucide-react';
 
@@ -30,6 +32,9 @@ export const IPadInteractiveZone: React.FC = () => {
     }
 
     if (mode === 'cursive-play' && selectedExerciseId) {
+        if (selectedExerciseId === MVP_LETTER_C_ID) {
+            return <CursiveMvpPlayer onBack={() => setMode('cursive-list')} />;
+        }
         return (
             <CursivePlayer
                 exerciseId={selectedExerciseId}

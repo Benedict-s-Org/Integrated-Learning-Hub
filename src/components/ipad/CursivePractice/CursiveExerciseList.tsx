@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Play, Trophy, Zap, Clock } from 'lucide-react';
+import { Play, Trophy, Zap, Clock, Music } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { MVP_LETTER_C_BPM, MVP_LETTER_C_ID } from './mvp/rhythmClockMath';
 
 interface CursiveExercise {
     id: string;
@@ -116,11 +117,35 @@ export const CursiveExerciseList: React.FC<CursiveExerciseListProps> = ({ onSele
                 </button>
             </header>
 
-            {loading ? (
-                <div className="text-center py-12 text-slate-400">Loading exercises...</div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {exercises.map((ex) => {
+            {loading && (
+                <div className="text-center py-4 text-slate-400">Loading exercises...</div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <button
+                        onClick={() => onSelect(MVP_LETTER_C_ID)}
+                        className="group bg-white rounded-3xl p-4 shadow-sm border border-blue-100 hover:shadow-xl hover:border-blue-200 transition-all text-left relative overflow-hidden"
+                    >
+                        <div className="aspect-video bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl mb-4 overflow-hidden relative flex flex-col items-center justify-center">
+                            <div className="text-6xl font-semibold text-slate-300 tracking-wide">c</div>
+                            <div className="mt-2 flex items-center gap-2 text-blue-600 text-sm font-bold">
+                                <Music size={16} />
+                                <span>{MVP_LETTER_C_BPM} BPM</span>
+                            </div>
+                            <div className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border shadow-sm bg-blue-100 text-blue-700 border-blue-200">
+                                MVP Test
+                            </div>
+                        </div>
+                        <div className="flex justify-between items-start mb-2">
+                            <h3 className="font-bold text-lg text-slate-800 group-hover:text-blue-600 transition-colors">
+                                MVP: letter c (66 BPM)
+                            </h3>
+                        </div>
+                        <div className="flex items-center gap-2 mt-2 text-sm text-slate-400">
+                            <Clock size={14} />
+                            <span>Local preview · four-line grid + count-in</span>
+                        </div>
+                    </button>
+                    {!loading && exercises.map((ex) => {
                         const stat = stats[ex.id];
                         const difficulty = ex.rhythm_config?.difficulty || 'easy';
 
@@ -183,8 +208,7 @@ export const CursiveExerciseList: React.FC<CursiveExerciseListProps> = ({ onSele
                             </button>
                         );
                     })}
-                </div>
-            )}
+            </div>
         </div>
     );
 };
