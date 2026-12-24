@@ -36,10 +36,10 @@ export const ReadingPracticePreviewModal: React.FC<ReadingPracticePreviewModalPr
             <ReadingChallenge 
               practiceId={practiceId}
               studentId={user.id}
+              isPreview
+              backLabel="Back"
               onComplete={() => {
-                // For preview, we don't necessarily need to do anything special on complete
-                // except maybe show a "Preview Complete" message or just close
-                setTimeout(onClose, 2000);
+                onClose();
               }}
               onExit={onClose}
             />

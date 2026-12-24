@@ -158,7 +158,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Path**: `src/components/UnifiedAssignments/UnifiedAssignments.tsx`
 - **Hub table (Phase 1, 2026-11-29)**: `public.assignments` is the read source of truth; legacy `*_assignments` tables remain write mirrors with sync triggers. Spec: `docs/spec-unified-assignment-management.md`. Backup schema: `backup_20261129_assignments`.
 - **RPCs**: `create_assignments_unified`, hub-backed `get_student_assignments_unified` / `get_all_assignments_admin_view` / `get_all_assignments_overview`, and hub-aware `mark_assignment_complete` (offline_manual completes without coins; srs/study_plan not completable).
-- **Concept**: Student To-Do reads hub (+ virtual Reading `auto_recommend`). Teacher **Assignment Management** (Phase 2) uses `AssignWizard` + overview/missing/list panels and calls `create_assignments_unified`. Design: warm `#F7F3EB` / brown text / 1px borders; `data-ui` registered in PersonalOS `SYSTEM_GUIDE.md`.
+- **Concept**: Student To-Do reads hub rows only. Reading auto-recommend is not returned. Teacher **Assignment Management** (Phase 2) uses `AssignWizard` + overview/missing/list panels and calls `create_assignments_unified`. Design: warm `#F7F3EB` / brown text / 1px borders; `data-ui` registered in PersonalOS `SYSTEM_GUIDE.md`.
 - **Mechanism**: Sorts by due date. Overdue items are flagged visually. If clicked, directly routes the `AppState` state machine into that specific module (Spelling, Proofreading, Memorization).
 - **Assignment Distribution Filters**: All teacher assign interfaces (`MemorizationAssignment.tsx`, `ProofreadingAssignment.tsx`, `SavedPractices.tsx`, `PracticeAssignment.tsx`, `ReadingAssignmentModal.tsx`, `SetAssignmentModal.tsx`, `StudyPlanModal.tsx`) feature standardized class and search filters (supporting "All Classes", individual classes, and "Unassigned" users) with filtered selection controls. Legacy Assign buttons still write legacy tables and sync into the hub. Paragraph Memorization Assign Content (`MemorizationAssignment.tsx` v1.1.0) also edits existing `memorization_assignments` rows (status, due date, bulk due, unassign) so `trg_sync_memorization_assignments_hub` mirrors into `public.assignments`.
 
@@ -309,12 +309,12 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
   - **Preview Functionality**: `SpellingPreview.tsx` implements robust "Play All" logic using `useRef` to avoid async state closure issues and supports immediate stopping.
 
 ### Reading Practice & Notion Sync (L160-L178)
-- **Files**: `src/components/ReadingPractice/`, `src/components/admin/ReadingNotionImporter.tsx`, `src/components/admin/ReadingPracticeCreator.tsx`, `src/components/admin/PassageCropCreator.tsx`
-- **Concept**: Fetches reading materials from Notion and converts them into interactive "Speed Reading", "Proofreading", or "Advanced (Full Typing)" tests.
+- **Files**: `src/pages/admin/ReadingManagementPage.tsx`, `src/pages/student/ReadingLearningPage.tsx`, `src/components/reading/ReadingChallenge.tsx`, `src/components/admin/ReadingNotionImporter.tsx`, `src/components/admin/ReadingPracticeCreator.tsx`, `src/components/admin/PassageCropCreator.tsx`, `src/lib/reading/practiceMode.ts`, `src/lib/reading/practicePlay.ts`
+- **Concept**: Each practice stores one locked mode on `reading_practices.practice_mode`: `unscramble`, `proofreading`, or `advanced`. Students only see teacher-assigned reading.
 - **Mechanism**:
   - **Unified Creator**: `ReadingPracticeCreator.tsx` acts as the single entry point. It lists Notion database items (via `reading-api`) AND allows local PDF uploads.
-  - **3-Way Mode Selection**: Supports **Unscramble**, **Proofreading**, and **Advanced** modes. It filters questions based on a `Mode` column in Notion.
-  - **Importer**: `ReadingNotionImporter.tsx` processes Notion blocks into JSON structures stored in `reading_practices`.
+  - **Mode lock**: Teacher chooses Unscramble, Proofreading, or Advanced on the PDF / Notion step. After that choice, and on edit, the mode cannot be switched. Saving writes `practice_mode` and the matching question `interaction_type`.
+  - **Importer**: `ReadingNotionImporter.tsx` keeps the stored practice mode and imports only matching questions. Missing mode is backfilled first.
   - **Passage Bulk Cropper**: `PassageCropCreator.tsx` enables staging crops for multiple days from PDFs.
     - **Dynamic Scaling**: "Fit-to-Width" logic ensures the PDF is fully viewable.
     - **Notion Integration**: Fetches Day-Page mappings to automate navigation.
@@ -322,13 +322,15 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
     - **Staging Queue**: Allows saving all crops at once to `reading_questions`.
     - **Bulk Select & Action Bar**: Added in `ReadingManagementPage.tsx` for passage crops. Allows batch assigning categories and bulk deletion with a sticky selection bar and "Select All" functionality.
 - **Interaction Logic**:
-  - **ReadingChallenge.tsx**: Supports three UI modes:
-    - **Unscramble**: Draggable word tiles.
+  - **Shared loader**: Student play and admin preview load only questions for the stored mode. There is no Unscramble / Advanced switcher.
+    - **Unscramble**: `rearrange` or `aplus-coordinates`; draggable word tiles.
     - **Proofreading**: Identifying and correcting errors.
-    - **Advanced**: Full text input area requiring verbatim typing of the target sentence.
-  - **Level Enforcement**: Enforces `reading_rearranging_level` and `reading_proofreading_level` from student profile; mode is determined by the assignment's `interaction_type`.
+    - **Advanced**: `full-typing`; verbatim sentence typing only.
+  - **Student list**: Reading Practice and Assignments show teacher-assigned reading only. Labels are Unscramble / Proofreading / Advanced.
+  - **Completion**: Student finish calls `mark_assignment_complete` with the real assignment id. Admin preview never writes completion.
+  - **Guardrail**: Student play without a valid `assignment_id` does not start.
 - **Auth Protocol**: **CRITICAL**: All `supabase.functions.invoke` calls MUST pass explicit `Authorization` and `apikey` headers using the user's `session.access_token`.
-- **Gotchas**: Uses `notion-api` and `reading-api` Edge Functions. `full-typing` requires exact string match (case-insensitive, normalized spaces).
+- **Gotchas**: Uses `notion-api` and `reading-api` Edge Functions. `full-typing` requires exact string match (case-insensitive, normalized spaces). Edit save must not delete hidden leftover questions of other modes.
 
 ### Google TTS & Drive Caching
 - **Path**: `supabase/functions/google-tts/index.ts`

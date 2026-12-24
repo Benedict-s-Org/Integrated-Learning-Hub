@@ -14,6 +14,15 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { verifySentenceWithAI } from '@/components/assessment/analysis/geminiClient';
+import {
+  formatReadingPracticeModeLabel,
+  type ReadingPracticeMode,
+} from '@/lib/reading/practiceMode';
+import {
+  canStartReadingPlay,
+  resolveReadingPlaySession,
+  shouldMarkReadingAssignmentComplete,
+} from '@/lib/reading/practicePlay';
 import { getVerbForms, isVerb } from '@/utils/verbUtils';
 import { 
   DndContext, 
@@ -52,6 +61,8 @@ interface ReadingChallengeProps {
   studentId: string;
   assignmentId?: string;
   interactionMode?: 'unscramble' | 'proofreading' | 'advanced';
+  isPreview?: boolean;
+  backLabel?: string;
   onComplete: (score: number, bonus: number) => void;
   onExit: () => void;
 }
@@ -129,7 +140,8 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
   practiceId,
   studentId,
   assignmentId,
-  interactionMode: propInteractionMode,
+  isPreview = false,
+  backLabel,
   onComplete,
   onExit
 }) => {
@@ -139,9 +151,10 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [score, setScore] = useState(0);
+  const [playStatus, setPlayStatus] = useState<'ready' | 'empty' | 'guardrail'>('ready');
   
   // Interaction State
-  const [interactionMode, setInteractionMode] = useState<'unscramble' | 'proofreading' | 'advanced'>(propInteractionMode || 'unscramble');
+  const [interactionMode, setInteractionMode] = useState<ReadingPracticeMode>('unscramble');
   const [unscrambleWords, setUnscrambleWords] = useState<{id: string, text: string, options?: {text: string, prefix?: string}[]}[]>([]);
   const [proofreadingChunks, setProofreadingChunks] = useState<{id: number, text: string, isError: boolean}[]>([]);
   const [selectedProofreadingIndex, setSelectedProofreadingIndex] = useState<number | null>(null);
@@ -171,17 +184,17 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
     if (practiceId) {
       loadData();
     }
-  }, [practiceId]);
-
-  useEffect(() => {
-    if (propInteractionMode) {
-      setInteractionMode(propInteractionMode);
-    }
-  }, [propInteractionMode]);
+  }, [practiceId, assignmentId, isPreview, studentId]);
 
   const loadData = async () => {
     setLoading(true);
     try {
+      if (!canStartReadingPlay({ isPreview, assignmentId, practiceId })) {
+        setPlayStatus('guardrail');
+        setQuestions([]);
+        return;
+      }
+
       // 1. Fetch Practice
       const { data: pData, error: pError } = await supabase
         .from('reading_practices')
@@ -193,29 +206,25 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
       setPractice(pData);
 
       // 2. Fetch Questions
-      let query = supabase
+      const { data: qData, error: qError } = await supabase
         .from('reading_questions')
         .select('*')
-        .eq('practice_id', practiceId);
-
-      // Filter by interaction mode if provided
-      if (interactionMode) { // Use component's interactionMode state
-        if (interactionMode === 'unscramble' || interactionMode === 'advanced') {
-          query = query.in('interaction_type', ['rearrange', 'aplus-coordinates']);
-        } else {
-          query = query.eq('interaction_type', 'proofreading');
-        }
-      }
-
-      const { data: qData, error: qError } = await query.order('order_index', { ascending: true });
+        .eq('practice_id', practiceId)
+        .order('order_index', { ascending: true });
       
       if (qError) throw qError;
 
       await supabase.from('users').select('*').eq('id', studentId).single();
-      
 
+      const session = resolveReadingPlaySession({
+        storedMode: (pData as { practice_mode?: string | null } | null)?.practice_mode,
+        questions: (qData as unknown as Question[]) || [],
+        isPreview,
+        assignmentId,
+        practiceId,
+      });
 
-      const filteredQuestions = (qData as unknown as Question[] || []).filter(q => {
+      const filteredQuestions = session.questions.filter(q => {
         // Repeated words rule for proofreading
         if (q.interaction_type === 'proofreading' && q.error_sentence && q.error) {
           const words = q.error_sentence.toLowerCase().split(/\s+/);
@@ -232,21 +241,27 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
         return true;
       });
 
-
-
+      setInteractionMode(session.mode);
       setQuestions(filteredQuestions);
+      setCurrentIndex(0);
       
+      if (session.status === 'guardrail') {
+        setPlayStatus('guardrail');
+        return;
+      }
+
       if (filteredQuestions.length > 0) {
+        setPlayStatus('ready');
         setupInteraction(filteredQuestions[0]);
       } else {
-        // If no questions for the selected mode, reset state
+        setPlayStatus('empty');
         setUnscrambleWords([]);
         setProofreadingChunks([]);
-        setCurrentIndex(0);
-        setStatus('idle'); // Or some other appropriate state
+        setStatus('idle');
       }
     } catch (err) {
       console.error('Error loading challenge:', err);
+      setPlayStatus('empty');
     } finally {
       setLoading(false);
     }
@@ -555,8 +570,8 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
     } else {
       setStatus('finished');
       
-      // Update assignment table if needed
-      if (assignmentId) {
+      // Update assignment table if needed. Admin preview never writes completion.
+      if (shouldMarkReadingAssignmentComplete({ isPreview, assignmentId, practiceId })) {
         try {
           const { error: markError } = await (supabase as any).rpc('mark_assignment_complete', {
             p_assignment_id: assignmentId,
@@ -580,6 +595,29 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
     </div>
   );
 
+  if (playStatus === 'guardrail' || playStatus === 'empty') {
+    const isGuardrail = playStatus === 'guardrail';
+    return (
+      <div className="h-full bg-slate-50 flex flex-col items-center justify-center px-6 text-center">
+        <BookOpen className="w-12 h-12 text-indigo-400 mb-4" />
+        <h1 className="text-2xl font-black text-slate-800 mb-2">
+          {isGuardrail ? 'This reading assignment is unavailable' : 'This practice has no questions yet'}
+        </h1>
+        <p className="text-slate-500 mb-6 max-w-md">
+          {isGuardrail
+            ? 'Open this practice from Reading Practice or Assignments so the assignment can be completed.'
+            : 'Ask your teacher to add questions for this practice mode, then try again.'}
+        </p>
+        <button
+          onClick={onExit}
+          className="px-6 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition-all"
+        >
+          {backLabel || (isGuardrail ? 'Back to Reading Practice' : 'Back')}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="h-full bg-slate-50 flex flex-col overflow-hidden">
       {/* 1. Header & Progress */}
@@ -596,36 +634,9 @@ export const ReadingChallenge: React.FC<ReadingChallengeProps> = ({
               <BookOpen className="w-5 h-5 text-indigo-500" />
               {practice?.title || 'Reading Practice'}
             </h1>
-            {/* Mode Switcher */}
-            {(propInteractionMode === 'unscramble' || propInteractionMode === 'advanced') && (
-              <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200 shadow-inner mt-2 w-fit">
-                <button
-                  onClick={() => {
-                    setInteractionMode('unscramble');
-                  }}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
-                    interactionMode === 'unscramble' 
-                    ? 'bg-white text-indigo-600 shadow-sm' 
-                    : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  Unscramble
-                </button>
-                <button
-                  onClick={() => {
-                    setInteractionMode('advanced');
-                  }}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all flex items-center gap-1.5 ${
-                    interactionMode === 'advanced' 
-                    ? 'bg-white text-indigo-600 shadow-sm animate-pulse' 
-                    : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  <Target className="w-3.5 h-3.5" />
-                  Advance Mode
-                </button>
-              </div>
-            )}
+            <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-indigo-500">
+              {formatReadingPracticeModeLabel(interactionMode)}
+            </p>
 
             <div className="flex items-center gap-2 mt-1">
               <div className="w-32 bg-slate-100 h-1.5 rounded-full overflow-hidden">
