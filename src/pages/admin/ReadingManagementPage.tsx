@@ -6,13 +6,22 @@ import { ReadingNotionImporter } from '@/components/admin/ReadingNotionImporter'
 import { ReadingPracticePreviewModal } from '@/components/admin/ReadingPracticePreviewModal';
 import { ReadingAssignmentModal } from '@/components/admin/ReadingAssignmentModal';
 import { PassageCropCreator } from '@/components/admin/PassageCropCreator';
+import {
+  formatReadingPracticeModeLabel,
+  isReadingPracticePlayQuestion,
+  resolveStoredOrInferredPracticeMode,
+  summarizePracticeQuestions,
+  type ReadingPracticeMode,
+} from '@/lib/reading/practiceMode';
 
 interface ReadingPractice {
   id: string;
   title: string;
   passage_image_url: string;
   created_at: string;
+  practice_mode?: ReadingPracticeMode;
   question_count?: number;
+  hidden_question_count?: number;
 }
 
 export const ReadingManagementPage: React.FC = () => {
@@ -55,17 +64,26 @@ export const ReadingManagementPage: React.FC = () => {
         .from('reading_practices')
         .select(`
           *,
-          reading_questions(count)
+          reading_questions(interaction_type, order_index, created_at)
         `)
         .eq('is_deleted', false)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
       
-      const formattedData = data.map((p: any) => ({
-        ...p,
-        question_count: (p.reading_questions as any)?.[0]?.count || 0
-      }));
+      const formattedData = data.map((p: any) => {
+        const playQuestions = (p.reading_questions || []).filter((question: { interaction_type?: string | null }) =>
+          isReadingPracticePlayQuestion(question.interaction_type),
+        );
+        const practiceMode = resolveStoredOrInferredPracticeMode(p.practice_mode, playQuestions);
+        const summary = summarizePracticeQuestions(playQuestions, practiceMode);
+        return {
+          ...p,
+          practice_mode: practiceMode,
+          question_count: summary.matchingCount,
+          hidden_question_count: summary.hiddenCount,
+        };
+      });
 
       setPractices(formattedData);
     } catch (error) {
@@ -818,12 +836,22 @@ export const ReadingManagementPage: React.FC = () => {
                 <p className="text-xs text-slate-400 flex items-center gap-1">
                   Created {new Date(practice.created_at).toLocaleDateString()}
                 </p>
-                <div className="mt-4 flex items-center justify-between">
-                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded ${
-                    practice.question_count ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'
-                  }`}>
-                    {practice.question_count || 0} Questions
-                  </span>
+                <div className="mt-4 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded bg-indigo-50 text-indigo-600">
+                      {formatReadingPracticeModeLabel(practice.practice_mode || 'unscramble')}
+                    </span>
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded ${
+                      practice.question_count ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'
+                    }`}>
+                      {practice.question_count || 0} Questions
+                    </span>
+                  </div>
+                  {!!practice.hidden_question_count && (
+                    <p className="text-[10px] font-medium text-slate-400">
+                      {practice.hidden_question_count} hidden question(s) from other modes
+                    </p>
+                  )}
                 </div>
                 
                 <div className="mt-6 flex flex-col gap-2">

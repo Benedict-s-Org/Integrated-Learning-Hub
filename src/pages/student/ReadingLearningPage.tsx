@@ -3,6 +3,13 @@ import { BookOpen, Star, Clock, Trophy, Play, Loader2, Search, Filter, CheckCirc
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { ReadingChallenge } from '@/components/reading/ReadingChallenge';
+import {
+  formatReadingPracticeModeLabel,
+  resolveReadingPracticeMode,
+  summarizePracticeQuestions,
+  type ReadingPracticeMode,
+} from '@/lib/reading/practiceMode';
+import { canStartReadingPlay } from '@/lib/reading/practicePlay';
 
 interface ReadingPractice {
   id: string;
@@ -14,6 +21,7 @@ interface ReadingPractice {
   completed_at?: string;
   type: string;
   assignmentId: string;
+  practiceMode: ReadingPracticeMode;
 }
 
 interface ReadingLearningPageProps {
@@ -56,28 +64,33 @@ export const ReadingLearningPage: React.FC<ReadingLearningPageProps> = ({
       
       // Filter for reading modes and format
       const readingAssignments = (data || [])
-        .filter((a: any) => a.assignment_type === 'reading' || a.type === 'reading-unscramble' || a.type === 'reading-proof')
-        .map((a: any) => ({
-          id: a.content_data?.practice_id || a.id,
-          assignmentId: a.assignment_id,
-          title: a.title,
-          completed: a.completed,
-          completed_at: a.completed_at,
-          type: (a.content_data?.interaction_type === 'rearrange' || a.content_data?.interaction_type === 'aplus-coordinates') ? 'reading-unscramble' : 
-                (a.content_data?.interaction_type === 'proofreading') ? 'reading-proof' : 
-                (a.content_data?.interaction_type === 'full-typing') ? 'reading-advanced' : a.type,
-          level_info: a.assignment_level || a.level_info,
-          // We still need the image URL, so we fetch it or use a default
-          passage_image_url: '', // Will fetch below
-          question_count: 0
-        }));
+        .filter((a: any) => a.assignment_type === 'reading' && a.source !== 'auto_recommend')
+        .map((a: any) => {
+          const practiceMode = resolveReadingPracticeMode(a.content_data);
+          return {
+            id: a.content_data?.practice_id || a.id,
+            assignmentId: a.assignment_id,
+            title: a.title,
+            completed: a.completed,
+            completed_at: a.completed_at,
+            practiceMode,
+            type: practiceMode === 'unscramble'
+              ? 'reading-unscramble'
+              : practiceMode === 'advanced'
+                ? 'reading-advanced'
+                : 'reading-proof',
+            level_info: a.assignment_level || a.level_info,
+            passage_image_url: '',
+            question_count: 0
+          };
+        });
 
       // To get the actual practice details (images, etc), we need to join with reading_practices
       if (readingAssignments.length > 0) {
         const practiceIds = Array.from(new Set(readingAssignments.map((a: any) => a.id)));
         const { data: practiceDetails, error: detailsError } = await supabase
           .from('reading_practices')
-          .select('id, passage_image_url, reading_questions(count)')
+          .select('id, passage_image_url, reading_questions(interaction_type)')
           .in('id', practiceIds);
 
         if (detailsError) throw detailsError;
@@ -85,16 +98,18 @@ export const ReadingLearningPage: React.FC<ReadingLearningPageProps> = ({
         const detailMap = new Map(practiceDetails?.map(p => [p.id, p]));
         
         const finalData = readingAssignments.map((a: any) => {
-          const details = detailMap.get(a.id);
+          const details = detailMap.get(a.id) as {
+            passage_image_url?: string;
+            reading_questions?: Array<{ interaction_type?: string | null }>;
+          } | undefined;
+          const practiceMode = a.practiceMode;
+          const summary = summarizePracticeQuestions(details?.reading_questions || [], practiceMode);
           return {
             ...a,
+            practiceMode,
             passage_image_url: details?.passage_image_url || '',
-            question_count: details?.reading_questions?.[0]?.count || 0,
-            displayTitle: `${a.title} (${
-              a.type === 'reading-advanced' ? 'Advanced' : 
-              a.type === 'reading-unscramble' ? 'Unscrambling' : 
-              'Proofreading'
-            })`
+            question_count: summary.matchingCount,
+            displayTitle: `${a.title} (${formatReadingPracticeModeLabel(practiceMode)})`
           };
         });
 
@@ -124,19 +139,47 @@ export const ReadingLearningPage: React.FC<ReadingLearningPageProps> = ({
   const masteredCount = practices.filter(p => p.completed).length;
 
   if (selectedPracticeId && user) {
-    const selectedPractice = practices.find(p => p.id === selectedPracticeId);
-    const initialMode = 
-      (selectedPractice as any)?.type === 'reading-unscramble' ? 'unscramble' : 
-      (selectedPractice as any)?.type === 'reading-advanced' ? 'advanced' : 
-      'proofreading';
+    const selectedPractice = practices.find(p => p.assignmentId === (activeAssignmentId || initialAssignmentId))
+      || practices.find(p => p.id === selectedPracticeId);
+    if (loading && !selectedPractice) {
+      return (
+        <div className="min-h-screen bg-slate-50 pt-24 pb-20 px-6 flex flex-col items-center justify-center">
+          <Loader2 className="w-12 h-12 animate-spin text-indigo-600" />
+          <p className="mt-4 text-slate-500 font-medium">Preparing your library...</p>
+        </div>
+      );
+    }
+    const playAssignmentId = activeAssignmentId || selectedPractice?.assignmentId || null;
+    const matchedAssignment = practices.find((practice) => practice.assignmentId === playAssignmentId);
+    if (!loading && playAssignmentId && !matchedAssignment) {
+      return (
+        <ReadingChallenge
+          practiceId={selectedPracticeId}
+          studentId={user.id}
+          backLabel={initialPracticeId ? 'Back to Assignments' : 'Back to Reading Practice'}
+          onComplete={() => {
+            setSelectedPracticeId(null);
+            setActiveAssignmentId(null);
+            if (initialPracticeId && onComplete) onComplete();
+          }}
+          onExit={() => {
+            setSelectedPracticeId(null);
+            setActiveAssignmentId(null);
+            if (initialPracticeId && onExit) onExit();
+          }}
+        />
+      );
+    }
 
     return (
       <ReadingChallenge 
         practiceId={selectedPracticeId}
         studentId={user.id}
-        assignmentId={activeAssignmentId || (selectedPractice as any)?.assignmentId}
-        interactionMode={initialMode as any}
-        onComplete={(score, bonus) => {
+        assignmentId={canStartReadingPlay({ assignmentId: playAssignmentId, practiceId: selectedPracticeId })
+          ? playAssignmentId || undefined
+          : undefined}
+        backLabel={initialPracticeId ? 'Back to Assignments' : 'Back to Reading Practice'}
+        onComplete={() => {
 
           setSelectedPracticeId(null);
           setActiveAssignmentId(null);
@@ -244,7 +287,7 @@ export const ReadingLearningPage: React.FC<ReadingLearningPageProps> = ({
                       {practice.question_count} Questions
                     </div>
                     <div className="px-3 py-1 bg-indigo-600 rounded-full text-[10px] font-black uppercase tracking-widest text-white shadow-lg">
-                      {practice.type === 'reading-unscramble' ? 'Unscramble' : 'Proofread'}
+                      {formatReadingPracticeModeLabel(practice.practiceMode)}
                     </div>
                     <div className="px-3 py-1 bg-amber-500 rounded-full text-[10px] font-black uppercase tracking-widest text-white shadow-lg">
                       {practice.level_info}

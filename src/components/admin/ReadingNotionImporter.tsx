@@ -3,6 +3,12 @@ import { RefreshCw, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 
 import { useAuth } from '@/context/AuthContext';
+import {
+  isReadingPracticePlayQuestion,
+  mapPracticeModeToInteractionType,
+  questionMatchesPracticeMode,
+  resolveStoredOrInferredPracticeMode,
+} from '@/lib/reading/practiceMode';
 
 interface ReadingNotionImporterProps {
   practiceId: string;
@@ -62,8 +68,43 @@ export const ReadingNotionImporter: React.FC<ReadingNotionImporterProps> = ({
       setStats({ total: results.length, imported: 0 });
       setStatus('saving');
 
+      const { data: practice, error: practiceError } = await supabase
+        .from('reading_practices')
+        .select('id, practice_mode')
+        .eq('id', practiceId)
+        .single();
+      if (practiceError) throw practiceError;
+
+      const { data: existingQuestions, error: questionsError } = await supabase
+        .from('reading_questions')
+        .select('interaction_type, order_index, created_at')
+        .eq('practice_id', practiceId)
+        .order('order_index', { ascending: true });
+      if (questionsError) throw questionsError;
+
+      const playQuestions = (existingQuestions || []).filter((question) =>
+        isReadingPracticePlayQuestion(question.interaction_type),
+      );
+      const lockedMode = resolveStoredOrInferredPracticeMode(
+        (practice as { practice_mode?: string | null }).practice_mode,
+        playQuestions,
+      );
+
+      if (!(practice as { practice_mode?: string | null }).practice_mode) {
+        const { error: modeError } = await supabase
+          .from('reading_practices')
+          .update({ practice_mode: lockedMode } as any)
+          .eq('id', practiceId);
+        if (modeError) throw modeError;
+      }
+
+      const lockedInteractionType = mapPracticeModeToInteractionType(lockedMode);
+      let nextOrderIndex = playQuestions.filter((question) =>
+        questionMatchesPracticeMode(question.interaction_type, lockedMode),
+      ).length;
+      let newlyImported = 0;
+
       // 2. Map and Save to DB
-      let importedCount = 0;
       for (const entry of results) {
         const props = entry.properties;
         
@@ -90,7 +131,17 @@ export const ReadingNotionImporter: React.FC<ReadingNotionImporterProps> = ({
         const correctAnswer = getText('Answer') || getText('correct_answer');
         const errorSentence = getText('Error Sentence') || getText('error_sentence');
         const errorWord = getText('Error') || getText('error');
-        const type = getSelect('Type') || getSelect('interaction_type') || 'rearrange';
+        const type = getSelect('Type') || getSelect('Mode') || getSelect('interaction_type') || 'rearrange';
+        const notionModeHint = `${getSelect('Mode')} ${type}`.toLowerCase();
+        const notionPracticeMode =
+          notionModeHint.includes('proof')
+            ? 'proofreading'
+            : notionModeHint.includes('advanc') || notionModeHint.includes('full')
+              ? 'advanced'
+              : 'unscramble';
+        if (notionPracticeMode !== lockedMode) {
+          continue;
+        }
         const level = getNumber('Level') || 1;
         const chunksRaw = getText('Chunks'); // Expected as comma-separated or JSON string
         
@@ -108,10 +159,10 @@ export const ReadingNotionImporter: React.FC<ReadingNotionImporterProps> = ({
             practice_id: practiceId,
             question_text: questionText,
             correct_answer: correctAnswer,
-            interaction_type: type.toLowerCase().includes('proof') ? 'proofreading' : 'rearrange',
+            interaction_type: lockedInteractionType,
             level: level,
             metadata: metadata,
-            order_index: importedCount
+            order_index: nextOrderIndex
           };
 
           // Add new proofreading specific columns if they exist
@@ -125,8 +176,9 @@ export const ReadingNotionImporter: React.FC<ReadingNotionImporterProps> = ({
             .insert(insertData);
 
           if (!dbError) {
-            importedCount++;
-            setStats(prev => ({ ...prev, imported: importedCount }));
+            nextOrderIndex++;
+            newlyImported++;
+            setStats(prev => ({ ...prev, imported: newlyImported }));
           }
         }
       }

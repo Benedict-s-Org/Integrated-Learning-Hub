@@ -21,6 +21,10 @@ import type { PracticeMode } from '../../types';
 import MemorizationModeButtons, {
   modesFromPracticeMode,
 } from '../MemorizationModeButtons/MemorizationModeButtons';
+import {
+  formatReadingPracticeModeLabel,
+  resolveReadingPracticeMode,
+} from '../../lib/reading/practiceMode';
 
 
 interface UnifiedAssignment {
@@ -434,7 +438,11 @@ export const UnifiedAssignments: React.FC<UnifiedAssignmentsProps> = ({
                                 </Badge>
                               )}
                             </div>
-                            <p className="text-sm text-slate-500 capitalize">{assignment.assignment_type}</p>
+                            <p className="text-sm text-slate-500 capitalize">
+                              {assignment.assignment_type === 'reading'
+                                ? formatReadingPracticeModeLabel(resolveReadingPracticeMode(assignment.content_data))
+                                : assignment.assignment_type}
+                            </p>
                           </div>
                         </div>
 

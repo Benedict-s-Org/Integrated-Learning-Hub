@@ -11,6 +11,14 @@ import {
 import { getVerbForms, isVerb, getNounForms, isPreposition, type VerbForm, type VerbFormType } from '@/utils/verbUtils';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
+import {
+  formatReadingPracticeModeLabel,
+  isReadingPracticePlayQuestion,
+  mapPracticeModeToInteractionType,
+  questionMatchesPracticeMode,
+  resolveStoredOrInferredPracticeMode,
+  type ReadingPracticeMode,
+} from '@/lib/reading/practiceMode';
 import { 
   DndContext, 
   closestCenter, 
@@ -239,6 +247,10 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
   const [existingCategories, setExistingCategories] = useState<string[]>([]);
   
   const [bankMode, setBankMode] = useState<'Unscramble' | 'Proofreading' | 'Advance'>('Unscramble');
+  const [modeLocked, setModeLocked] = useState(Boolean(editId));
+  const lockedPracticeMode: ReadingPracticeMode =
+    bankMode === 'Proofreading' ? 'proofreading' : bankMode === 'Advance' ? 'advanced' : 'unscramble';
+  const lockedModeLabel = formatReadingPracticeModeLabel(lockedPracticeMode);
   const [tempSelectedPdf, setTempSelectedPdf] = useState<ReadingPdf | null>(null);
   const [activePreviewUrl, setActivePreviewUrl] = useState<string | null>(null);
   // Fix: Initialize questionsDbId synchronously so it's never empty on first render
@@ -376,13 +388,17 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
     const isInitialRender = bankModeRef.current === bankMode;
     bankModeRef.current = bankMode;
 
+    if (isInitialRender) return;
+
     // Clear the question list when switching modes to avoid mixing up bank items
     setQuestionsOnPage([]);
-    setSelectedQuestion(null);
-    setSelectedDay(null);
+    if (!editId) {
+      setSelectedQuestion(null);
+      setSelectedDay(null);
+    }
 
     // Re-fetch only if we're already in the workspace with a Notion PDF
-    if (!isInitialRender && step === 'workspace' && selectedPdf && selectedPdf.pageId !== 'local') {
+    if (step === 'workspace' && selectedPdf && selectedPdf.pageId !== 'local') {
       fetchQuestionsForPage();
     }
   }, [bankMode]);
@@ -473,20 +489,32 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
 
       if (questionsError) throw questionsError;
 
-      // Restore bankMode
-      const firstQRec = questions[0];
-      if (firstQRec) {
-        if (firstQRec.interaction_type === 'full-typing') {
-          setBankMode('Advance');
-        } else if (firstQRec.interaction_type === 'proofreading') {
-          setBankMode('Proofreading');
-        } else {
-          setBankMode('Unscramble');
-        }
+      const playQuestions = (questions || []).filter((q: any) =>
+        isReadingPracticePlayQuestion(q.interaction_type),
+      );
+      const resolvedMode = resolveStoredOrInferredPracticeMode(
+        (practice as { practice_mode?: string | null }).practice_mode,
+        playQuestions,
+      );
+      setBankMode(
+        resolvedMode === 'proofreading' ? 'Proofreading' : resolvedMode === 'advanced' ? 'Advance' : 'Unscramble',
+      );
+      setModeLocked(true);
+
+      if (!(practice as { practice_mode?: string | null }).practice_mode) {
+        await supabase
+          .from('reading_practices')
+          .update({ practice_mode: resolvedMode } as any)
+          .eq('id', editId);
       }
 
+      const matchingQuestions = (questions || []).filter((q: any) =>
+        isReadingPracticePlayQuestion(q.interaction_type)
+        && questionMatchesPracticeMode(q.interaction_type, resolvedMode),
+      );
+
       // 3. Map to localQuestions format
-      const mappedQuestions = questions.map((q: any) => {
+      const mappedQuestions = matchingQuestions.map((q: any) => {
         const processedChunks = preprocessLoadedChunks(q.metadata?.chunks || []);
         return {
           id: q.id,
@@ -1369,6 +1397,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
         created_by: user?.id,
         source_pdf_url: selectedPdf?.fileUrl || null,
         reward_coins: 0,
+        practice_mode: lockedPracticeMode,
         is_deleted: false // Ensure it's not deleted if we're editing
       };
 
@@ -1390,13 +1419,29 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
         practiceId = practiceData.id;
       }
 
-      // 2. Refresh questions: delete old ones and insert new ones
+      // 2. Replace only questions that belong to the locked mode.
+      // Hidden leftover questions from other modes stay untouched.
       if (editId) {
-        const { error: deleteError } = await supabase
+        const { data: existingQuestions, error: existingError } = await supabase
           .from('reading_questions')
-          .delete()
+          .select('id, interaction_type')
           .eq('practice_id', editId);
-        if (deleteError) throw deleteError;
+        if (existingError) throw existingError;
+
+        const matchingIds = (existingQuestions || [])
+          .filter((question: { interaction_type?: string | null }) =>
+            isReadingPracticePlayQuestion(question.interaction_type)
+            && questionMatchesPracticeMode(question.interaction_type, lockedPracticeMode),
+          )
+          .map((question: { id: string }) => question.id);
+
+        if (matchingIds.length > 0) {
+          const { error: deleteError } = await supabase
+            .from('reading_questions')
+            .delete()
+            .in('id', matchingIds);
+          if (deleteError) throw deleteError;
+        }
       }
 
       const questionPromises = localQuestions.map(async (lq, index) => {
@@ -1411,7 +1456,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
           imageUrl = publicUrl;
         }
 
-        const interactionType = bankMode === 'Advance' ? 'full-typing' : (bankMode === 'Proofreading' ? 'proofreading' : 'aplus-coordinates');
+        const interactionType = mapPracticeModeToInteractionType(lockedPracticeMode);
 
         const insertData = {
           practice_id: practiceId,
@@ -1640,13 +1685,14 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                   {[
                     { id: 'Unscramble', label: 'UNSCRAMBLE', color: 'bg-indigo-600' },
                     { id: 'Proofreading', label: 'PROOFREADING', color: 'bg-amber-500' },
-                    { id: 'Advance', label: 'ADVANCE', color: 'bg-emerald-500' }
+                    { id: 'Advance', label: 'ADVANCED', color: 'bg-emerald-500' }
                   ].map(m => (
                     <button
                       key={m.id}
-                      onClick={() => setBankMode(m.id as any)}
-                      className={`relative py-1.5 rounded-xl text-[7px] font-black tracking-wider transition-all duration-300 ${
-                        bankMode === m.id ? `${m.color} text-white shadow-sm` : 'text-slate-400 hover:text-slate-600'
+                      type="button"
+                      disabled
+                      className={`relative py-1.5 rounded-xl text-[7px] font-black tracking-wider ${
+                        bankMode === m.id ? `${m.color} text-white shadow-sm` : 'hidden'
                       }`}
                     >
                       {m.label}
@@ -1654,7 +1700,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                   ))}
                 </div>
                 <p className="text-[8px] font-bold text-slate-400">
-                  {bankMode === 'Unscramble' ? 'Select for unscrambling' : bankMode === 'Proofreading' ? 'Select for proofreading' : 'Select for advance'}
+                  {`Locked: ${lockedModeLabel}`}
                 </p>
               </div>
             </div>
@@ -1896,9 +1942,13 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                 {/* MODES SELECTION (Appears after PDF is selected or questions are loaded from database ID) */}
                 {(selectedPdf || tempSelectedPdf || questionsOnPage.length > 0) && (
                   <div className="mt-8 pt-8 border-t border-slate-100 flex flex-col items-center animate-in fade-in slide-in-from-top-4 duration-500">
-                    <h3 className="text-xl font-black text-slate-800 mb-2 uppercase tracking-widest">Select Practice Mode</h3>
+                    <h3 className="text-xl font-black text-slate-800 mb-2 uppercase tracking-widest">
+                      {modeLocked ? 'Practice Mode Locked' : 'Select Practice Mode'}
+                    </h3>
                     <p className="text-xs text-slate-400 font-bold mb-6">
-                      {selectedPdf || tempSelectedPdf 
+                      {modeLocked
+                        ? `This practice stays on ${lockedModeLabel}. Create a new practice to use another mode.`
+                        : selectedPdf || tempSelectedPdf 
                         ? 'Using selected PDF library file' 
                         : 'No PDF selected - Using existing passage crops for each Day'
                       }
@@ -1907,12 +1957,15 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                       {[
                         { id: 'Unscramble', icon: Database, color: 'bg-indigo-600', label: 'Unscramble' },
                         { id: 'Proofreading', icon: Check, color: 'bg-amber-500', label: 'Proofreading' },
-                        { id: 'Advance', icon: Zap, color: 'bg-emerald-500', label: 'Advance' }
-                      ].map(m => (
+                        { id: 'Advance', icon: Zap, color: 'bg-emerald-500', label: 'Advanced' }
+                      ].filter((m) => !modeLocked || m.id === bankMode).map(m => (
                         <button
                           key={m.id}
                           onClick={() => {
-                            setBankMode(m.id as any);
+                            if (!modeLocked) {
+                              setBankMode(m.id as any);
+                              setModeLocked(true);
+                            }
                             if (tempSelectedPdf) {
                               setSelectedPdf(tempSelectedPdf);
                               setTempSelectedPdf(null);
