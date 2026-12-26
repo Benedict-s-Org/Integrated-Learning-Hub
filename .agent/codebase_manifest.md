@@ -136,7 +136,7 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 
 ### PersonalOS read-only bridge
 - **Purpose**: Let PersonalOS **teacher** Bot query students / today's homework without write access.
-- **RPCs** (service_role only): `personalos_lookup_students`, `personalos_today_homework_missing` — migration `supabase/migrations/20261204150000_personalos_readonly_query_rpcs.sql`.
+- **RPCs** (service_role only): `personalos_lookup_students`, `personalos_today_homework_missing` — migration `supabase/migrations/20261204152044_personalos_readonly_query_rpcs.sql`.
 - **Edge Function**: `supabase/functions/personalos-lh-query` (actions `lookup_students`｜`today_homework` only; bridge secret). PersonalOS currently calls RPCs directly via DatabaseOS (`LEARNING_HUB_QUERY_MODE=rpc`) until bridge secret can be set on the project.
 - **No INSERT/UPDATE/DELETE** in these paths. Secrets live only in PersonalOS `C:\AI\Secret\personal-os.env`.
 

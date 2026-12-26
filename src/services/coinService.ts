@@ -58,7 +58,8 @@ export const coinService = {
                 log_admin_id: adminId,
                 p_batch_id: batchId,
                 p_skip_daily_count: skipDailyCount,
-                p_kind: kind
+                p_kind: kind,
+                p_operation_id: crypto.randomUUID()
             });
 
             if (rpcError) {
@@ -82,7 +83,8 @@ export const coinService = {
     async revertRecord(recordId: string): Promise<AwardResult> {
         try {
             const { error } = await supabase.rpc('revert_student_record' as any, {
-                p_record_id: recordId
+                p_record_id: recordId,
+                p_operation_id: crypto.randomUUID()
             });
 
             if (error) throw error;
@@ -102,7 +104,8 @@ export const coinService = {
             // Alternatively, we could create a bulk RPC if performance is an issue
             for (const id of recordIds) {
                 const { error } = await supabase.rpc('revert_student_record' as any, {
-                    p_record_id: id
+                    p_record_id: id,
+                    p_operation_id: crypto.randomUUID()
                 });
                 if (error) throw error;
             }
@@ -213,7 +216,8 @@ export const coinService = {
         try {
             const { error: rpcError } = await supabase.rpc('deduct_toilet_coins' as any, {
                 p_user_id: userId,
-                p_amount: 20
+                p_amount: 20,
+                p_operation_id: crypto.randomUUID()
             });
 
             if (rpcError) {

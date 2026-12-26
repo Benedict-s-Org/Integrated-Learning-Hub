@@ -292,7 +292,6 @@ export function ClassDashboardPage() {
         return () => window.removeEventListener('classRewardsUpdated', handleUpdate);
     }, []);
     const [isSyncing, setIsSyncing] = useState(false);
-    const [isSyncingBalances, setIsSyncingBalances] = useState(false);
     const [showMorningDuties, setShowMorningDuties] = useState(() => isHKMorningTime());
     
     // Auto-scroll to morning duties when it opens
@@ -316,7 +315,8 @@ export function ClassDashboardPage() {
     const [showTimetable, setShowTimetable] = useState(false);
     const [cycleData, setCycleData] = useState<{ day: string, cycle: string, date: string, studentOnDuty: string, isHoliday: boolean } | null>(null);
     const [isCycleLoading, setIsCycleLoading] = useState(false);
-    const [holidayConfig, setHolidayConfig] = useState<HolidayConfig>({ holidayMode: false, manualHolidays: [] });
+    const [holidayConfig, setHolidayConfig] = useState<HolidayConfig>({ holidayMode: false, manualHolidays: [], holidayStartDate: '' });
+    const [holidayStartDateInput, setHolidayStartDateInput] = useState('');
 
     const fetchCycleData = async () => {
         setIsCycleLoading(true);
@@ -338,7 +338,10 @@ export function ClassDashboardPage() {
             });
 
             // Parallel fetch holiday settings from system_config
-            holidayService.getHolidayConfig().then(setHolidayConfig);
+            holidayService.getHolidayConfig().then((config) => {
+                setHolidayConfig(config);
+                setHolidayStartDateInput(config.holidayStartDate || '');
+            });
 
 
             const responseText = await response.text();
@@ -402,30 +405,30 @@ export function ClassDashboardPage() {
     };
 
     const isTodayHoliday = useMemo(() => {
-        if (holidayConfig.holidayMode) return true;
+        if (holidayConfig.holidayMode && !holidayConfig.holidayStartDate) return true;
         if (cycleData?.isHoliday) return true;
         const today = getHKTodayString();
+        if (holidayConfig.holidayStartDate && today >= holidayConfig.holidayStartDate) return true;
         return holidayConfig.manualHolidays.includes(today);
     }, [cycleData, holidayConfig]);
 
-    const handleSyncBalances = async () => {
+    const handleSaveHolidayStartDate = async () => {
         if (!isAdmin) return;
-        const confirmed = window.confirm('Are you sure you want to re-synchronize all student coin balances with their learning history? This will include missing Phonics and Memorization rewards.');
-        if (!confirmed) return;
-
-        setIsSyncingBalances(true);
+        setIsSyncing(true);
         try {
-            console.log('[Dashboard] Starting manual coin balance rebuild...');
-            const { error } = await (supabase as any).rpc('rebuild_user_balances');
-            if (error) throw error;
-
-            alert('Sync completed successfully! Balances have been rebuilt from the audit logs.');
-            await fetchUsers({ forceRefresh: true });
-        } catch (err: any) {
-            console.error('Balance sync failed:', err);
-            alert(`Balance sync failed: ${err.message || 'Unknown error'}`);
+            const result = await holidayService.setHolidayStartDate(holidayStartDateInput);
+            if (result.success) {
+                const newConfig = await holidayService.getHolidayConfig();
+                setHolidayConfig(newConfig);
+                setHolidayStartDateInput(newConfig.holidayStartDate || '');
+            } else {
+                alert('Failed to save holiday start date: ' + (result.error?.message || 'Unknown error'));
+            }
+        } catch (err) {
+            console.error('[Dashboard] Unexpected error saving holiday start date:', err);
+            alert('An unexpected error occurred while saving the holiday start date.');
         } finally {
-            setIsSyncingBalances(false);
+            setIsSyncing(false);
         }
     };
 
@@ -1048,6 +1051,7 @@ export function ClassDashboardPage() {
             .from('student_records')
             .select('id, message')
             .eq('student_id', studentId)
+            .eq('is_reverted', false)
             .gte('created_at', todayStart)
             .or(`message.like.完成班務（交齊功課）%,message.like.完成班務（欠功課）%,message.like.完成班務（寫手冊）%,message.like.功課:%`);
 
@@ -1790,6 +1794,24 @@ export function ClassDashboardPage() {
                             <Sun size={18} className={isTodayHoliday ? 'text-orange-600' : 'text-slate-400'} />
                             {isTodayHoliday ? 'Disable Holiday' : 'Holiday Mode'}
                         </button>
+                        {isAdmin && (
+                            <div className="flex-1 md:flex-none flex items-center gap-2">
+                                <input
+                                    type="date"
+                                    value={holidayStartDateInput}
+                                    onChange={(event) => setHolidayStartDateInput(event.target.value)}
+                                    className="px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                                    aria-label="Holiday start date"
+                                />
+                                <button
+                                    onClick={handleSaveHolidayStartDate}
+                                    disabled={isSyncing}
+                                    className="px-3 py-2 border border-slate-200 rounded-xl font-semibold text-sm bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                >
+                                    Save Holiday Start
+                                </button>
+                            </div>
+                        )}
                         {activeClass !== 'all' && (
                             <button
                                 onClick={() => setShowQuizBoard(!showQuizBoard)}
@@ -1831,16 +1853,6 @@ export function ClassDashboardPage() {
                                 >
                                     <RotateCcw size={18} className={`text-indigo-400 ${isSyncing ? 'animate-spin' : ''}`} />
                                     {isSyncing ? 'Syncing...' : 'Sync Users'}
-                                </button>
-
-                                <button
-                                    onClick={handleSyncBalances}
-                                    disabled={isSyncingBalances}
-                                    title="Rebuild coin balances from history"
-                                    className={`flex-1 md:flex-none justify-center flex items-center gap-2 px-3 py-2.5 md:py-2 bg-yellow-50 border border-yellow-200 hover:bg-yellow-100 text-yellow-700 rounded-xl font-semibold shadow-sm transition-all text-sm ${isSyncingBalances ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                >
-                                    <Sparkles size={18} className={`text-yellow-400 ${isSyncingBalances ? 'animate-spin' : ''}`} />
-                                    {isSyncingBalances ? 'Syncing...' : 'Sync Coin Balances'}
                                 </button>
                             </>
                         )}

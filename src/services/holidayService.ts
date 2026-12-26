@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 export interface HolidayConfig {
     holidayMode: boolean;
     manualHolidays: string[];
+    holidayStartDate: string;
 }
 
 export const holidayService = {
@@ -14,13 +15,14 @@ export const holidayService = {
             const { data, error } = await supabase
                 .from('system_config' as any)
                 .select('key, value')
-                .in('key', ['holiday_mode', 'manual_holiday_dates']);
+                .in('key', ['holiday_mode', 'manual_holiday_dates', 'holiday_start_date']);
 
             if (error) throw error;
 
             const config: HolidayConfig = {
                 holidayMode: false,
-                manualHolidays: []
+                manualHolidays: [],
+                holidayStartDate: ''
             };
 
             data?.forEach((item: any) => {
@@ -32,13 +34,15 @@ export const holidayService = {
                     } catch (e) {
                         config.manualHolidays = [];
                     }
+                } else if (item.key === 'holiday_start_date') {
+                    config.holidayStartDate = item.value || '';
                 }
             });
 
             return config;
         } catch (err) {
             console.error('Failed to fetch holiday config:', err);
-            return { holidayMode: false, manualHolidays: [] };
+            return { holidayMode: false, manualHolidays: [], holidayStartDate: '' };
         }
     },
 
@@ -95,6 +99,22 @@ export const holidayService = {
             return await this.updateHolidayConfig({ manualHolidays: Array.from(holidays) });
         } catch (err) {
             console.error('Failed to toggle holiday date:', err);
+            return { success: false, error: err };
+        }
+    },
+
+    /**
+     * Save a retrospective holiday start date and correct verified settled weeks.
+     */
+    async setHolidayStartDate(startDate: string): Promise<{ success: boolean; error?: any; data?: any }> {
+        try {
+            const { data, error } = await supabase.rpc('correct_weekly_holiday_settlement' as any, {
+                p_holiday_start_date: startDate
+            });
+            if (error) throw error;
+            return { success: true, data };
+        } catch (err) {
+            console.error('Failed to save holiday start date:', err);
             return { success: false, error: err };
         }
     },

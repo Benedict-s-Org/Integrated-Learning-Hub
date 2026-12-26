@@ -256,25 +256,6 @@ export function AdminProgressPage({ isEmbedded = false, forcedAdminId }: AdminPr
     });
   };
 
-  const handleSyncAll = async () => {
-    if (!window.confirm('Are you sure you want to re-synchronize all student coin balances with their learning history? This will include missing Phonics and Memorization rewards.')) {
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const { error } = await (supabase as any).rpc('rebuild_user_balances');
-      if (error) throw error;
-      alert('Sync completed successfully!');
-      fetchUserProgress(); // Refresh the list
-    } catch (err) {
-      console.error('Error syncing balances:', err);
-      alert('Failed to sync balances.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const handleExportExcel = () => {
     const exportData = filteredUsers.map(user => ({
       '姓名': user.display_name || '未設定',
@@ -356,7 +337,8 @@ export function AdminProgressPage({ isEmbedded = false, forcedAdminId }: AdminPr
             log_reason: '手動調整 (Manual Balance Adjustment)',
             log_admin_id: currentUser?.id,
             p_skip_daily_count: true, // Manual adjustments shouldn't count towards the 3-limit reward
-            p_kind: amount < 0 ? 'consequence' : amount > 0 ? 'reward' : 'neutral'
+            p_kind: amount < 0 ? 'consequence' : amount > 0 ? 'reward' : 'neutral',
+            p_operation_id: crypto.randomUUID()
           });
           return { userId, error };
         })
@@ -488,14 +470,6 @@ export function AdminProgressPage({ isEmbedded = false, forcedAdminId }: AdminPr
           >
             <Users className="w-4 h-4" />
             {isBulkEditMode ? 'Cancel Edit' : 'Bulk Edit Coins'}
-          </button>
-          <button
-            onClick={handleSyncAll}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-4 py-2 bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))] rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 font-medium text-sm shadow-sm"
-          >
-            <RefreshCcw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-            Sync All Balances
           </button>
         </div>
 

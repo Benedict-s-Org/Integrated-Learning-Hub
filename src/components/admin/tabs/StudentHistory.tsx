@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { coinService } from '@/services/coinService';
 import { Bell, CheckCircle, AlertCircle, HelpCircle, Clock, Trash2, Loader2, Coins } from 'lucide-react';
 
 interface StudentHistoryProps {
@@ -45,12 +46,8 @@ export function StudentHistory({ studentId }: StudentHistoryProps) {
 
         setIsDeleting(id);
         try {
-            const { error } = await supabase
-                .from('student_records')
-                .delete()
-                .eq('id', id);
-
-            if (error) throw error;
+            const result = await coinService.revertRecord(id);
+            if (!result.success) throw result.error;
 
             // Optimistic update
             setNotifications(prev => prev.filter(n => n.id !== id));

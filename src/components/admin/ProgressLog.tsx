@@ -18,6 +18,65 @@ import * as XLSX from 'xlsx';
 import { pickDefaultClass } from '@/constants/classDefaults';
 import { isArchivedClassName } from '@/utils/archiveClassExporter';
 import { distinctClassNamesFromUsers, getUserClasses, userBelongsToClass } from '@/lib/users/classMembership';
+import { getAcademicYearStartISO, isBroughtForwardRecord } from '@/utils/academicYear';
+import { formatAppliedProgressAmount, spendableCoinAmount, sumSpendableCoins } from '@/lib/progressLogSpendable';
+
+const PROGRESS_LOG_PAGE_SIZE = 1000;
+
+/** Supabase caps each response at ~1000 rows; page until exhausted. */
+async function fetchRecordsForStudentChunk(
+    studentIds: string[],
+    academicYearStartISO: string,
+    endOfMonthISO: string
+) {
+    const all: any[] = [];
+    let offset = 0;
+
+    while (true) {
+        // Keep server filters simple: soft-delete / internal rows filtered client-side
+        // so stacked `.or()` clauses cannot empty the result set.
+        const { data, error } = await supabase
+            .from('student_records')
+            .select('*')
+            .in('student_id', studentIds)
+            .eq('is_reverted', false)
+            // Bound by academic-year start so prior-year rows never crowd out this year's page.
+            .gte('created_at', academicYearStartISO)
+            .lte('created_at', endOfMonthISO)
+            .order('created_at', { ascending: true })
+            .range(offset, offset + PROGRESS_LOG_PAGE_SIZE - 1);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+
+        all.push(...data);
+        if (data.length < PROGRESS_LOG_PAGE_SIZE) break;
+        offset += PROGRESS_LOG_PAGE_SIZE;
+    }
+
+    return all;
+}
+
+async function fetchAllStudentRecordsForMonth(
+    studentIds: string[],
+    academicYearStartISO: string,
+    endOfMonthISO: string
+) {
+    // Chunk `.in()` lists to avoid URL length 400s on large classes / "all".
+    const ID_CHUNK = 30;
+    const chunks: string[][] = [];
+    for (let i = 0; i < studentIds.length; i += ID_CHUNK) {
+        chunks.push(studentIds.slice(i, i + ID_CHUNK));
+    }
+
+    const pages = await Promise.all(
+        chunks.map((chunk) => fetchRecordsForStudentChunk(chunk, academicYearStartISO, endOfMonthISO))
+    );
+
+    return pages
+        .flat()
+        .filter((record) => record.is_deleted !== true && record.is_internal !== true);
+}
 
 // Simple native date formatter
 const formatDate = (dateStr: string) => {
@@ -61,7 +120,7 @@ const getBroughtForwardLabel = (year: number, month: number) => {
     const prevDays = getDaysInMonth(prevYear, prevMonth);
     const date = new Date(Date.UTC(prevYear, prevMonth - 1, prevDays));
     const monthStr = date.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
-    return `Brought Forward (up to ${monthStr} ${prevDays})`;
+    return `Brought Forward change (up to ${monthStr} ${prevDays})`;
 };
 
 const MONTHS = [
@@ -89,6 +148,7 @@ interface LogEntry {
     message: string;
     type: 'positive' | 'neutral' | 'negative';
     coin_amount: number;
+    requested_amount?: number | null;
     created_at: string;
     assigned_at: string | null;
     is_reverted: boolean;
@@ -124,6 +184,7 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
     });
 
     const [broughtForwardBalances, setBroughtForwardBalances] = useState<Record<string, number>>({});
+    const [currentBalances, setCurrentBalances] = useState<Record<string, number>>({});
     const [dailyGridData, setDailyGridData] = useState<Record<number, Record<string, { change: number, entries: LogEntry[] }>>>({});
     const [runningBalances, setRunningBalances] = useState<Record<number, Record<string, number>>>({});
 
@@ -172,7 +233,6 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             }
         };
         fetchClasses();
-        coinService.cleanupOldRecords();
     }, []);
 
     // Toggle Mode or Active/Reverted Tabs load
@@ -252,6 +312,7 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             
             if (currentStudents.length === 0) {
                 setBroughtForwardBalances({});
+                setCurrentBalances({});
                 setDailyGridData({});
                 setRunningBalances({});
                 setIsLoading(false);
@@ -259,20 +320,37 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             }
             
             const studentIds = currentStudents.map(s => s.id);
+            const liveBalances: Record<string, number> = {};
+            studentIds.forEach(id => {
+                liveBalances[id] = 0;
+            });
+            const ID_CHUNK = 30;
+            for (let i = 0; i < studentIds.length; i += ID_CHUNK) {
+                const chunk = studentIds.slice(i, i + ID_CHUNK);
+                const { data: roomRows, error: roomError } = await supabase
+                    .from('user_room_data')
+                    .select('user_id, coins')
+                    .in('user_id', chunk);
+                if (roomError) throw roomError;
+                (roomRows || []).forEach((row: { user_id: string; coins: number | null }) => {
+                    liveBalances[row.user_id] = row.coins ?? 0;
+                });
+            }
+            setCurrentBalances(liveBalances);
             const daysInMonth = getDaysInMonth(selectedYear, selectedMonth);
             
             // End of selected month at 23:59:59.999 in HK timezone (UTC+8) -> 15:59:59.999 UTC
             const endOfMonthHK = new Date(Date.UTC(selectedYear, selectedMonth - 1, daysInMonth, 15, 59, 59, 999));
             const endOfMonthISO = endOfMonthHK.toISOString();
-            
-            const { data: records, error: recordsError } = await supabase
-                .from('student_records')
-                .select('*')
-                .in('student_id', studentIds)
-                .eq('is_reverted', false)
-                .or(`created_at.lte.${endOfMonthISO},assigned_at.lte.${endOfMonthISO}`);
-                
-            if (recordsError) throw recordsError;
+            const academicYearStartISO = getAcademicYearStartISO(selectedYear, selectedMonth);
+
+            // Page past the 1000-row Supabase default. Without this, this-year Sep–Nov rows
+            // were often truncated and Brought Forward incorrectly showed 0 for most students.
+            const records = await fetchAllStudentRecordsForMonth(
+                studentIds,
+                academicYearStartISO,
+                endOfMonthISO
+            );
             
             const bfBalances: Record<string, number> = {};
             studentIds.forEach(id => {
@@ -292,15 +370,15 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                 const { year: rYear, month: rMonth, day: rDay } = getHKDateParts(dateVal);
                 const sId = record.student_id;
                 
-                if (rYear < selectedYear || (rYear === selectedYear && rMonth < selectedMonth)) {
-                    bfBalances[sId] = (bfBalances[sId] || 0) + (record.coin_amount || 0);
+                if (isBroughtForwardRecord(rYear, rMonth, rDay, selectedYear, selectedMonth)) {
+                    bfBalances[sId] = (bfBalances[sId] || 0) + spendableCoinAmount(record);
                 }
                 else if (rYear === selectedYear && rMonth === selectedMonth) {
                     if (rDay >= 1 && rDay <= daysInMonth) {
                         if (!dailyGrid[rDay][sId]) {
                             dailyGrid[rDay][sId] = { change: 0, entries: [] };
                         }
-                        dailyGrid[rDay][sId].change += (record.coin_amount || 0);
+                        dailyGrid[rDay][sId].change += spendableCoinAmount(record);
                         dailyGrid[rDay][sId].entries.push(record as LogEntry);
                     }
                 }
@@ -430,7 +508,14 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             const changesRows: any[][] = [];
             
             // Brought Forward Row
-            const bfRow = [`Brought Forward (up to ${monthName})`];
+            const currentRow = ['Current Balance'];
+            filteredStudents.forEach(s => {
+                currentRow.push(currentBalances[s.id] ?? 0);
+            });
+            changesRows.push(currentRow);
+
+            // Brought Forward Row
+            const bfRow = [`Brought Forward change (up to ${monthName})`];
             filteredStudents.forEach(s => {
                 bfRow.push(broughtForwardBalances[s.id] || 0);
             });
@@ -454,7 +539,14 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             const runningRows: any[][] = [];
             
             // Brought Forward Row
-            const bfRunningRow = [`Brought Forward (up to ${monthName})`];
+            const currentRunningRow = ['Current Balance'];
+            filteredStudents.forEach(s => {
+                currentRunningRow.push(currentBalances[s.id] ?? 0);
+            });
+            runningRows.push(currentRunningRow);
+
+            // Brought Forward Row
+            const bfRunningRow = [`Brought Forward change (up to ${monthName})`];
             filteredStudents.forEach(s => {
                 bfRunningRow.push(broughtForwardBalances[s.id] || 0);
             });
@@ -477,7 +569,7 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
             // Create workbook and append sheets
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, wsChanges, 'Daily Net Changes');
-            XLSX.utils.book_append_sheet(wb, wsRunning, 'Daily Running Balances');
+            XLSX.utils.book_append_sheet(wb, wsRunning, 'Daily Cumulative Change');
             
             // Write and download file
             const filename = `Progress_Log_${selectedClass}_${selectedYear}_${selectedMonth}.xlsx`;
@@ -736,7 +828,7 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                                         <div className="flex items-center gap-4">
                                             <div className={`min-w-[70px] text-right font-black text-xl
                                                 ${entry.type === 'positive' ? 'text-green-500' : entry.type === 'neutral' ? 'text-slate-400' : 'text-red-500'}`}>
-                                                {entry.coin_amount > 0 ? '+' : ''}{entry.coin_amount ?? 0}
+                                                {formatAppliedProgressAmount(entry)}
                                             </div>
 
                                             <div className="flex items-center gap-2">
@@ -786,6 +878,9 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                                                 <div>{student.display_name}</div>
                                                 <div className="text-[10px] text-slate-400 font-normal tracking-wide">
                                                     #{student.class_number || 'N/A'} @{student.username}
+                                                </div>
+                                                <div className="text-[10px] text-blue-600 font-black tracking-wide mt-1">
+                                                    Current Balance: {currentBalances[student.id] ?? 0}
                                                 </div>
                                             </th>
                                         ))}
@@ -849,14 +944,14 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                                                                         {dayData.change > 0 ? '+' : ''}{dayData.change}
                                                                     </span>
                                                                     <span className="text-[10px] text-slate-400 font-bold">
-                                                                        Bal: {runBal}
+                                                                        Cumulative change: {runBal}
                                                                     </span>
                                                                 </div>
                                                             ) : (
                                                                 <div className="flex flex-col items-center justify-center min-h-[36px]">
                                                                     <span className="text-slate-200 font-bold">-</span>
                                                                     <span className="text-[9px] text-slate-300 font-normal">
-                                                                        {runBal}
+                                                                        Cumulative change: {runBal}
                                                                     </span>
                                                                 </div>
                                                             )}
@@ -885,6 +980,9 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                                 </h4>
                                 <p className="text-xs text-slate-400 font-bold uppercase mt-0.5">
                                     {drawerData.dateStr} Records
+                                </p>
+                                <p className="text-xs text-blue-600 font-black mt-1">
+                                    Current Balance: {currentBalances[drawerData.student.id] ?? 0}
                                 </p>
                             </div>
                             <button 
@@ -917,8 +1015,8 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                                                 })}
                                             </p>
                                         </div>
-                                        <div className={`font-black text-lg ${entry.coin_amount > 0 ? 'text-green-500' : entry.coin_amount < 0 ? 'text-red-500' : 'text-slate-400'}`}>
-                                            {entry.coin_amount > 0 ? '+' : ''}{entry.coin_amount}
+                                        <div className={`font-black text-lg ${spendableCoinAmount(entry) > 0 ? 'text-green-500' : spendableCoinAmount(entry) < 0 ? 'text-red-500' : 'text-slate-400'}`}>
+                                            {formatAppliedProgressAmount(entry)}
                                         </div>
                                     </div>
 
@@ -938,7 +1036,7 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
 
                         {/* Footer */}
                         <div className="p-6 bg-slate-50/30 border-t border-slate-100 text-[11px] font-bold text-slate-400 text-center uppercase tracking-wider">
-                            Total change: {drawerData.entries.reduce((sum, e) => sum + e.coin_amount, 0)} coins
+                            Total spendable change: {sumSpendableCoins(drawerData.entries)} coins
                         </div>
                     </div>
                 </div>
@@ -956,12 +1054,12 @@ export function ProgressLog({ onClose, isFullPage = false, hideHeader = false }:
                 </div>
                 {viewMode === 'list' && activeTab === 'reverted' && (
                     <p className="text-orange-600/60 flex items-center gap-2 italic">
-                        <Loader2 size={12} className="animate-spin" /> Records older than 30 days are auto-deleted
+                        Reverted records are kept until a later cleanup is approved
                     </p>
                 )}
                 {viewMode === 'table' && (
                     <p className="text-slate-400 flex items-center gap-2 italic text-[10px]">
-                        Click cells to view detailed logs and revert transactions
+                        Current Balance is the live spendable total. Brought Forward and cumulative figures are period change, not live coins.
                     </p>
                 )}
             </div>
