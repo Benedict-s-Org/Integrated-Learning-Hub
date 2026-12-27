@@ -4,7 +4,7 @@ import {
 } from '../../utils/importParsers';
 import * as pdfjsLib from 'pdfjs-dist';
 import { 
-  Plus, Search, FileText, ChevronLeft, ChevronRight, ArrowRight,
+  Plus, Search, FileText, ChevronLeft, ChevronRight,
   Loader2, Check, Layers, Type, 
   RotateCcw, Database, Upload, Trash2, Zap
 } from 'lucide-react';
@@ -19,6 +19,13 @@ import {
   resolveStoredOrInferredPracticeMode,
   type ReadingPracticeMode,
 } from '@/lib/reading/practiceMode';
+import {
+  extractPassageCropCategories,
+  filterPassageCrops,
+  formatPassageCropLabel,
+  normalizePassageCropCoords,
+  type PassageCropItem,
+} from '@/lib/reading/inventorySource';
 import { 
   DndContext, 
   closestCenter, 
@@ -124,6 +131,7 @@ interface NotionQuestion {
 }
 
 type CreatorStep = 'select-pdf' | 'workspace';
+type MaterialSource = 'inventory' | 'upload';
 
 interface ReadingPracticeCreatorProps {
   onComplete?: (id: string) => void;
@@ -252,6 +260,14 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
     bankMode === 'Proofreading' ? 'proofreading' : bankMode === 'Advance' ? 'advanced' : 'unscramble';
   const lockedModeLabel = formatReadingPracticeModeLabel(lockedPracticeMode);
   const [tempSelectedPdf, setTempSelectedPdf] = useState<ReadingPdf | null>(null);
+  const [materialSource, setMaterialSource] = useState<MaterialSource>('inventory');
+  const [passageCrops, setPassageCrops] = useState<PassageCropItem[]>([]);
+  const [loadingCrops, setLoadingCrops] = useState(false);
+  const [cropsError, setCropsError] = useState<string | null>(null);
+  const [selectedInventoryCrop, setSelectedInventoryCrop] = useState<PassageCropItem | null>(null);
+  const [cropCategoryFilter, setCropCategoryFilter] = useState<string>('all');
+  const [cropSearch, setCropSearch] = useState('');
+  const inventoryCropPinnedRef = useRef(false);
   const [activePreviewUrl, setActivePreviewUrl] = useState<string | null>(null);
   // Fix: Initialize questionsDbId synchronously so it's never empty on first render
   const [questionsDbId, setQuestionsDbId] = useState(() => {
@@ -298,31 +314,51 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
     loadNotionDbConfig();
   }, []);
 
-  // Fetch existing categories from reading_questions table
+  // Reuse the same Passage Crops Inventory query as ReadingManagementPage
+  const fetchPassageCrops = async () => {
+    setLoadingCrops(true);
+    setCropsError(null);
+    try {
+      const { data, error } = await supabase
+        .from('reading_questions')
+        .select('*')
+        .eq('interaction_type', 'passage-crop')
+        .is('practice_id', null)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      const crops = (data || []) as unknown as PassageCropItem[];
+      setPassageCrops(crops);
+      setExistingCategories(extractPassageCropCategories(crops));
+    } catch (err: any) {
+      console.error('[ReadingCreator] Error fetching passage crops:', err);
+      setCropsError(err?.message || 'Failed to load passage crops inventory.');
+    } finally {
+      setLoadingCrops(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('reading_questions')
-          .select('category')
-          .eq('interaction_type', 'passage-crop')
-          .not('category', 'is', null);
-        
-        if (!error && data) {
-          const uniqueCategories = Array.from(new Set(data.map(d => d.category as string)))
-            .filter(Boolean)
-            .sort();
-          setExistingCategories(uniqueCategories);
-        }
-      } catch (err) {
-        console.error('Error fetching categories:', err);
-      }
-    };
-    fetchCategories();
+    fetchPassageCrops();
   }, []);
+
+  const filteredPassageCrops = React.useMemo(
+    () => filterPassageCrops(passageCrops, cropCategoryFilter, cropSearch),
+    [passageCrops, cropCategoryFilter, cropSearch],
+  );
 
   // Auto-fetch passage crop when selectedDay or category changes
   useEffect(() => {
+    if (inventoryCropPinnedRef.current && selectedInventoryCrop) {
+      const pinnedDay = selectedInventoryCrop.metadata?.day !== null && selectedInventoryCrop.metadata?.day !== undefined
+        ? String(selectedInventoryCrop.metadata.day)
+        : null;
+      if (!selectedDay || !pinnedDay || selectedDay === pinnedDay) {
+        return;
+      }
+      inventoryCropPinnedRef.current = false;
+    }
+
     if (selectedDay) {
       const checkPassageCrop = async () => {
         try {
@@ -688,6 +724,9 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) {
       const f = e.target.files[0];
+      inventoryCropPinnedRef.current = false;
+      setSelectedInventoryCrop(null);
+      setMaterialSource('upload');
       setFile(f);
       setSelectedPdf({ pageId: 'local', name: f.name });
       setTitle(f.name.replace(/\.[^/.]+$/, ""));
@@ -698,6 +737,11 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
   useEffect(() => {
     const loadPdfDoc = async () => {
       if (!selectedPdf) return;
+      if (selectedPdf.pageId === 'inventory') {
+        setPdfDoc(null);
+        setNumPages(0);
+        return;
+      }
       setLoading(true);
       try {
         let arrayBuffer: ArrayBuffer;
@@ -1783,208 +1827,368 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
           <div className="p-2 bg-white/50 border-b">{renderStepIndicator()}</div>
           <div className="flex-1 overflow-auto p-4 lg:p-8 flex flex-col items-center">
             
-            {/* STEP 1: SELECT PDF */}
+            {/* STEP 1: SELECT SOURCE (DEFAULT: FROM INVENTORY / PASSAGE CROPS) */}
             {step === 'select-pdf' && (
-            <div className="w-full max-w-5xl space-y-8">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {/* Local Upload */}
-                <div className="space-y-4">
-                  <h3 className="text-lg font-black text-slate-800">Local Upload</h3>
+            <div className="w-full max-w-6xl space-y-6">
+              {/* Source Switcher */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMaterialSource('inventory')}
+                  className={`min-h-[48px] px-4 py-3 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all ${
+                    materialSource === 'inventory'
+                      ? 'bg-indigo-600 text-white shadow-md'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Database className="w-4 h-4 shrink-0" />
+                  <span>From Inventory</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                    materialSource === 'inventory' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    Passage Crops
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMaterialSource('upload')}
+                  className={`min-h-[48px] px-4 py-3 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all ${
+                    materialSource === 'upload'
+                      ? 'bg-blue-600 text-white shadow-md'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>Upload PDF</span>
+                </button>
+              </div>
+
+              {materialSource === 'upload' ? (
+                /* Local Upload (preserved) */
+                <div className="space-y-4 max-w-2xl mx-auto">
+                  <h3 className="text-lg font-black text-slate-800">Upload PDF</h3>
                   <div className="relative group">
                     <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" id="pdf-upload" />
-                    <label htmlFor="pdf-upload" className="flex flex-col items-center justify-center border-4 border-dashed border-slate-200 rounded-[2rem] p-12 hover:border-blue-400 hover:bg-blue-50 cursor-pointer transition-all bg-white shadow-xl">
+                    <label htmlFor="pdf-upload" className="flex flex-col items-center justify-center border-4 border-dashed border-slate-200 rounded-[2rem] p-8 sm:p-12 hover:border-blue-400 hover:bg-blue-50 cursor-pointer transition-all bg-white shadow-xl">
                       <Upload className="w-12 h-12 text-slate-300 group-hover:text-blue-500 mb-4" />
-                      <span className="text-lg font-black text-slate-700">Choose PDF File</span>
+                      <span className="text-lg font-black text-slate-700 text-center">Choose PDF File</span>
                       <p className="text-sm text-slate-400 font-bold mt-2 text-center">Drag and drop or click to browse</p>
-                      {file && <span className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-black shadow-lg">{file.name}</span>}
+                      {file && <span className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-black shadow-lg break-all">{file.name}</span>}
                     </label>
                   </div>
                 </div>
-
-                {/* Notion Bank PDF Selection */}
-                <div className="space-y-4">
-                  <h3 className="text-lg font-black text-slate-800">Notion Bank</h3>
-
-                  {/* Questions Database ID Input */}
-                  <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-lg space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Database className="w-3.5 h-3.5 text-indigo-500" /> Question Bank Database ID
-                      </span>
+              ) : (
+                /* From Inventory: Existing Passage Crops Inventory */
+                <div className="space-y-6">
+                  {/* Toolbar: Filter, Search, Refresh */}
+                  <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-lg space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+                          <Layers className="w-5 h-5 text-indigo-600 shrink-0" />
+                          Passage Crops Inventory
+                        </h3>
+                        <p className="text-xs font-medium text-slate-500 mt-0.5">
+                          Select an existing passage crop to reuse directly in the workspace without re-cropping or re-uploading.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-black">
+                          {filteredPassageCrops.length} / {passageCrops.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={fetchPassageCrops}
+                          disabled={loadingCrops}
+                          className="min-h-[40px] min-w-[40px] p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-600 transition-all flex items-center justify-center disabled:opacity-50"
+                          title="Refresh Passage Crops"
+                        >
+                          <RotateCcw className={`w-4 h-4 ${loadingCrops ? 'animate-spin' : ''}`} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={questionsDbId}
-                        onChange={(e) => {
-                          const newId = e.target.value.trim();
-                          setQuestionsDbId(newId);
-                          localStorage.setItem('aplus_questions_db_id', newId);
-                          setFetchError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            fetchQuestionsForPage(true);
-                          }
-                        }}
-                        placeholder="Enter Notion Questions Database ID..."
-                        className="flex-1 text-xs px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 font-bold transition-all"
-                      />
-                      <button
-                        onClick={() => fetchQuestionsForPage(true)}
-                        disabled={loading || !questionsDbId}
-                        className="px-4 py-2.5 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 rounded-xl font-bold transition-all flex items-center gap-2 text-xs shadow-md shrink-0"
-                        title="Fetch Database"
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="relative lg:col-span-2">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={cropSearch}
+                          onChange={(e) => setCropSearch(e.target.value)}
+                          placeholder="Search by Day, PDF name, or Category..."
+                          className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                      </div>
+                      <select
+                        value={cropCategoryFilter}
+                        onChange={(e) => setCropCategoryFilter(e.target.value)}
+                        className="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none focus:border-indigo-500 focus:bg-white cursor-pointer"
                       >
-                        <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                        Fetch
-                      </button>
+                        <option value="all">All Categories</option>
+                        {existingCategories.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                        <option value="none">Uncategorized</option>
+                      </select>
                     </div>
 
-                    {/* Category Selector */}
-                    <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5">
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-indigo-500" /> Inventory / Level (Category)
-                      </span>
-                      <div className="flex gap-2">
-                        <select
-                          value={existingCategories.includes(practiceCategory) ? practiceCategory : (practiceCategory ? 'custom' : '')}
+                    {/* Optional Notion Question Bank ID (collapsible) */}
+                    <details className="pt-2 border-t border-slate-100 group">
+                      <summary className="cursor-pointer text-[11px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5 select-none list-none">
+                        <Database className="w-3.5 h-3.5 text-indigo-500" />
+                        Notion Question Bank (optional)
+                        {questionsOnPage.length > 0 && !fetchError && (
+                          <span className="ml-auto text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                            {questionsOnPage.length} loaded
+                          </span>
+                        )}
+                      </summary>
+                      <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={questionsDbId}
                           onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === 'custom') {
-                              setPracticeCategory('');
-                            } else {
-                              setPracticeCategory(val);
-                              localStorage.setItem('aplus_practice_category', val);
+                            const newId = e.target.value.trim();
+                            setQuestionsDbId(newId);
+                            localStorage.setItem('aplus_questions_db_id', newId);
+                            setFetchError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              fetchQuestionsForPage(true);
                             }
                           }}
-                          className="flex-1 text-xs px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:bg-white font-bold transition-all cursor-pointer"
+                          placeholder="Enter Notion Questions Database ID..."
+                          className="flex-1 min-h-[44px] text-xs px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 font-bold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fetchQuestionsForPage(true)}
+                          disabled={loading || !questionsDbId}
+                          className="min-h-[44px] px-4 py-2.5 bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 rounded-xl font-bold transition-all flex items-center justify-center gap-2 text-xs shadow-sm shrink-0"
                         >
-                          <option value="">All Categories (No Category Filter)</option>
-                          {existingCategories.map(cat => (
-                            <option key={cat} value={cat}>{cat}</option>
-                          ))}
-                          <option value="custom">+ Input Custom Category...</option>
-                        </select>
-                        
-                        {!existingCategories.includes(practiceCategory) && practiceCategory !== '' && (
-                          <input 
-                            type="text" 
-                            value={practiceCategory}
-                            onChange={(e) => {
-                              const val = e.target.value.trim();
-                              setPracticeCategory(val);
-                              localStorage.setItem('aplus_practice_category', val);
-                            }}
-                            placeholder="Enter Level (e.g. P3)..."
-                            className="w-1/3 text-xs px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 focus:bg-white font-bold transition-all"
-                          />
-                        )}
+                          <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                          Fetch
+                        </button>
                       </div>
-                    </div>
-                    {fetchError && (
-                      <div className="p-3 bg-red-50 border border-red-100 rounded-xl text-center text-xs text-red-600 font-medium">
-                        <p className="font-bold uppercase tracking-wider text-[10px] text-red-700 mb-0.5">Fetch Failed</p>
-                        {fetchError.message}
-                      </div>
-                    )}
-                    {questionsOnPage.length > 0 && !fetchError && (
-                      <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-center text-xs text-emerald-600 font-medium">
-                        <p className="font-bold uppercase tracking-wider text-[10px] text-emerald-700 mb-0.5">Fetch Successful</p>
-                        Loaded {questionsOnPage.length} questions from Notion database.
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-[2rem] overflow-hidden shadow-xl max-h-[400px] flex flex-col">
-                    <div className="p-4 border-b bg-slate-50 flex items-center justify-between">
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{pdfs.length} PDFs Available</span>
-                      <button onClick={fetchPdfs} className="p-2 hover:bg-white rounded-lg transition-all text-slate-400 hover:text-indigo-600">
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex-1 overflow-y-auto">
-                      {loading && pdfs.length === 0 ? (
-                        <div className="p-12 flex flex-col items-center justify-center gap-3">
-                          <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
-                          <p className="text-xs font-bold text-slate-400">Fetching library...</p>
-                        </div>
-                      ) : pdfs.length === 0 ? (
-                        <div className="p-12 text-center">
-                          <Database className="w-8 h-8 text-slate-200 mx-auto mb-2" />
-                          <p className="text-xs font-bold text-slate-400">No PDFs found in Notion.</p>
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-slate-100">
-                          {pdfs.map((p) => (
-                            <button
-                              key={p.fileUrl || p.name}
-                              onClick={() => setTempSelectedPdf(p)}
-                              className={`w-full p-4 text-left hover:bg-indigo-50 transition-all flex items-center justify-between group ${
-                                (tempSelectedPdf?.fileUrl === p.fileUrl || selectedPdf?.fileUrl === p.fileUrl) ? 'bg-indigo-50' : ''
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <div className={`p-2 rounded-lg ${(tempSelectedPdf?.fileUrl === p.fileUrl || selectedPdf?.fileUrl === p.fileUrl) ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-400 group-hover:bg-white group-hover:text-indigo-600'}`}>
-                                  <FileText className="w-4 h-4" />
-                                </div>
-                                <span className={`text-sm font-bold truncate max-w-[200px] ${(tempSelectedPdf?.fileUrl === p.fileUrl || selectedPdf?.fileUrl === p.fileUrl) ? 'text-indigo-900' : 'text-slate-700'}`}>{p.name}</span>
-                              </div>
-                              <ArrowRight className={`w-4 h-4 transition-all ${(tempSelectedPdf?.fileUrl === p.fileUrl || selectedPdf?.fileUrl === p.fileUrl) ? 'text-indigo-600 translate-x-1' : 'text-slate-200 opacity-0 group-hover:opacity-100'}`} />
-                            </button>
-                          ))}
+                      {fetchError && (
+                        <div className="mt-2 p-2.5 bg-red-50 border border-red-100 rounded-xl text-xs text-red-600 font-medium">
+                          {fetchError.message}
                         </div>
                       )}
+                    </details>
+                  </div>
+
+                  {/* Selected Crop Summary Banner */}
+                  {selectedInventoryCrop && (
+                    <div className="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                      <div className="w-20 h-24 rounded-xl overflow-hidden bg-white border border-indigo-100 shrink-0 shadow-sm">
+                        <img
+                          src={selectedInventoryCrop.question_image_url}
+                          alt={formatPassageCropLabel(selectedInventoryCrop)}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-600 text-white">
+                            Selected Crop
+                          </span>
+                          {selectedInventoryCrop.metadata?.day !== null && selectedInventoryCrop.metadata?.day !== undefined && String(selectedInventoryCrop.metadata.day).trim() !== '' && (
+                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+                              Day {selectedInventoryCrop.metadata.day}
+                            </span>
+                          )}
+                          {selectedInventoryCrop.category && (
+                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                              {selectedInventoryCrop.category}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-black text-slate-800 truncate">
+                          {selectedInventoryCrop.metadata?.pdf_name || selectedInventoryCrop.question_text || 'Saved Passage Crop'}
+                        </p>
+                        <p className="text-xs font-bold text-slate-500">
+                          Page {normalizePassageCropCoords(selectedInventoryCrop.evidence_coords).page} · Ready to enter Reading Creator Workspace directly
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInventoryCrop(null)}
+                        className="min-h-[40px] px-3 py-2 text-xs font-bold text-slate-600 hover:text-red-600 bg-white border border-slate-200 rounded-xl shrink-0"
+                      >
+                        Clear
+                      </button>
                     </div>
+                  )}
+
+                  {/* Passage Crops Grid */}
+                  {loadingCrops && passageCrops.length === 0 ? (
+                    <div className="bg-white border border-slate-200 rounded-[2rem] p-12 flex flex-col items-center justify-center gap-3 shadow-sm">
+                      <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+                      <p className="text-xs font-bold text-slate-400">Loading Passage Crops...</p>
+                    </div>
+                  ) : cropsError ? (
+                    <div className="bg-red-50 border border-red-100 rounded-3xl p-8 text-center space-y-2">
+                      <p className="text-sm font-black text-red-700">Unable to load Passage Crops</p>
+                      <p className="text-xs text-red-600">{cropsError}</p>
+                      <button
+                        type="button"
+                        onClick={fetchPassageCrops}
+                        className="mt-2 min-h-[40px] px-4 py-2 bg-white border border-red-200 text-red-700 rounded-xl text-xs font-bold hover:bg-red-100"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : filteredPassageCrops.length === 0 ? (
+                    <div className="bg-white border-2 border-dashed border-slate-200 rounded-[2rem] p-12 flex flex-col items-center justify-center text-center gap-2">
+                      <Database className="w-10 h-10 text-slate-200" />
+                      <p className="text-sm font-black text-slate-600">
+                        {passageCrops.length === 0 ? 'No Passage Crops found in Inventory.' : 'No Passage Crops match your filter.'}
+                      </p>
+                      <p className="text-xs text-slate-400 font-medium">
+                        {passageCrops.length === 0
+                          ? 'Create crops in Reading Management → Inventory → Passage Crops, or switch to Upload PDF.'
+                          : 'Try clearing the search or choosing another category.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                      {filteredPassageCrops.map((crop) => {
+                        const isSelected = selectedInventoryCrop?.id === crop.id;
+                        const coords = normalizePassageCropCoords(crop.evidence_coords);
+                        const dayText = crop.metadata?.day !== null && crop.metadata?.day !== undefined && String(crop.metadata.day).trim() !== ''
+                          ? `Day ${crop.metadata.day}`
+                          : 'Crop';
+                        return (
+                          <button
+                            key={crop.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedInventoryCrop(crop);
+                              setTempSelectedPdf(null);
+                              if (!title && (crop.metadata?.pdf_name || crop.question_text)) {
+                                setTitle(formatPassageCropLabel(crop));
+                              }
+                            }}
+                            className={`text-left bg-white rounded-3xl border-2 overflow-hidden transition-all flex flex-col group shadow-sm hover:shadow-lg ${
+                              isSelected
+                                ? 'border-indigo-600 ring-4 ring-indigo-100'
+                                : 'border-slate-200 hover:border-indigo-300'
+                            }`}
+                          >
+                            <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden border-b border-slate-100 w-full">
+                              <img
+                                src={crop.question_image_url}
+                                alt={formatPassageCropLabel(crop)}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                                <span className="px-2.5 py-1 bg-indigo-600/90 backdrop-blur-sm text-white rounded-full text-[10px] font-black uppercase tracking-wider shadow">
+                                  {dayText}
+                                </span>
+                                {crop.category && (
+                                  <span className="px-2.5 py-1 bg-emerald-500/90 backdrop-blur-sm text-white rounded-full text-[10px] font-black uppercase tracking-wider shadow">
+                                    {crop.category}
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center border-2 transition-all ${
+                                isSelected
+                                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+                                  : 'bg-white/85 border-white text-transparent'
+                              }`}>
+                                <Check className="w-4 h-4" />
+                              </div>
+                            </div>
+                            <div className="p-4 flex-1 flex flex-col w-full gap-1">
+                              <p className="text-xs font-black text-slate-800 truncate">
+                                {crop.metadata?.pdf_name || crop.question_text || dayText}
+                              </p>
+                              <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 mt-auto pt-2 border-t border-slate-50">
+                                <span>{crop.created_at ? new Date(crop.created_at).toLocaleDateString() : ''}</span>
+                                <span className="text-indigo-600 font-black uppercase">P{coords.page}</span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* MODES SELECTION */}
+              {(selectedInventoryCrop || selectedPdf || tempSelectedPdf || questionsOnPage.length > 0) && (
+                <div className="mt-6 pt-6 border-t border-slate-200 flex flex-col items-center animate-in fade-in slide-in-from-top-4 duration-500">
+                  <h3 className="text-xl font-black text-slate-800 mb-2 uppercase tracking-widest text-center">
+                    {modeLocked ? 'Practice Mode Locked' : 'Select Practice Mode'}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-bold mb-6 text-center">
+                    {modeLocked
+                      ? `This practice stays on ${lockedModeLabel}. Create a new practice to use another mode.`
+                      : selectedInventoryCrop
+                      ? `Using Passage Crop: ${formatPassageCropLabel(selectedInventoryCrop)}`
+                      : selectedPdf || tempSelectedPdf
+                      ? `Using selected PDF: ${(tempSelectedPdf || selectedPdf)?.name}`
+                      : 'No PDF selected - Using existing passage crops for each Day'
+                    }
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-3 sm:gap-4 w-full">
+                    {[
+                      { id: 'Unscramble', icon: Database, color: 'bg-indigo-600', label: 'Unscramble' },
+                      { id: 'Proofreading', icon: Check, color: 'bg-amber-500', label: 'Proofreading' },
+                      { id: 'Advance', icon: Zap, color: 'bg-emerald-500', label: 'Advanced' }
+                    ].filter((m) => !modeLocked || m.id === bankMode).map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          if (!modeLocked) {
+                            setBankMode(m.id as any);
+                            setModeLocked(true);
+                          }
+                          if (selectedInventoryCrop) {
+                            const coords = normalizePassageCropCoords(selectedInventoryCrop.evidence_coords);
+                            inventoryCropPinnedRef.current = true;
+                            setSelectedPdf({
+                              pageId: 'inventory',
+                              name: formatPassageCropLabel(selectedInventoryCrop),
+                              fileUrl: selectedInventoryCrop.metadata?.pdf_url || undefined,
+                            });
+                            setAutoFetchedCrop({
+                              image_url: selectedInventoryCrop.question_image_url,
+                              coords,
+                            });
+                            setActivePreviewUrl(selectedInventoryCrop.question_image_url);
+                            setCropStart({ x: coords.x, y: coords.y });
+                            setCropEnd({ x: coords.x + coords.w, y: coords.y + coords.h });
+                            if (selectedInventoryCrop.metadata?.day !== null && selectedInventoryCrop.metadata?.day !== undefined && String(selectedInventoryCrop.metadata.day).trim() !== '') {
+                              setSelectedDay(String(selectedInventoryCrop.metadata.day));
+                            }
+                            if (selectedInventoryCrop.category) {
+                              setPracticeCategory(selectedInventoryCrop.category);
+                            }
+                            if (questionsOnPage.length === 0 && questionsDbId) {
+                              fetchQuestionsForPage();
+                            }
+                          } else if (tempSelectedPdf) {
+                            setSelectedPdf(tempSelectedPdf);
+                            setTempSelectedPdf(null);
+                          } else if (!selectedPdf) {
+                            setSelectedPdf({ pageId: 'inventory', name: 'Passage Crops (Inventory Mode)' });
+                          }
+                          setStep('workspace');
+                        }}
+                        className={`${m.color} text-white min-h-[48px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-3xl font-black shadow-xl hover:scale-105 transition-all flex items-center justify-center gap-3`}
+                      >
+                        <m.icon className="w-5 h-5" />
+                        {m.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-
-                {/* MODES SELECTION (Appears after PDF is selected or questions are loaded from database ID) */}
-                {(selectedPdf || tempSelectedPdf || questionsOnPage.length > 0) && (
-                  <div className="mt-8 pt-8 border-t border-slate-100 flex flex-col items-center animate-in fade-in slide-in-from-top-4 duration-500">
-                    <h3 className="text-xl font-black text-slate-800 mb-2 uppercase tracking-widest">
-                      {modeLocked ? 'Practice Mode Locked' : 'Select Practice Mode'}
-                    </h3>
-                    <p className="text-xs text-slate-400 font-bold mb-6">
-                      {modeLocked
-                        ? `This practice stays on ${lockedModeLabel}. Create a new practice to use another mode.`
-                        : selectedPdf || tempSelectedPdf 
-                        ? 'Using selected PDF library file' 
-                        : 'No PDF selected - Using existing passage crops for each Day'
-                      }
-                    </p>
-                    <div className="flex gap-4">
-                      {[
-                        { id: 'Unscramble', icon: Database, color: 'bg-indigo-600', label: 'Unscramble' },
-                        { id: 'Proofreading', icon: Check, color: 'bg-amber-500', label: 'Proofreading' },
-                        { id: 'Advance', icon: Zap, color: 'bg-emerald-500', label: 'Advanced' }
-                      ].filter((m) => !modeLocked || m.id === bankMode).map(m => (
-                        <button
-                          key={m.id}
-                          onClick={() => {
-                            if (!modeLocked) {
-                              setBankMode(m.id as any);
-                              setModeLocked(true);
-                            }
-                            if (tempSelectedPdf) {
-                              setSelectedPdf(tempSelectedPdf);
-                              setTempSelectedPdf(null);
-                            } else if (!selectedPdf) {
-                              // Use dummy PDF representing Passage Crops mode
-                              setSelectedPdf({ pageId: 'inventory', name: 'Passage Crops (Inventory Mode)' });
-                            }
-                            setStep('workspace');
-                          }}
-                          className={`${m.color} text-white px-8 py-4 rounded-3xl font-black shadow-xl hover:scale-105 transition-all flex items-center gap-3`}
-                        >
-                          <m.icon className="w-5 h-5" />
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
             )}
 
