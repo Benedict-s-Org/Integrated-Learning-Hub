@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { FingerTraining } from '../components/ipad/FingerTraining';
 import { CursiveExerciseList } from '../components/ipad/CursivePractice/CursiveExerciseList';
+import { CursiveCreateSet } from '../components/ipad/CursivePractice/CursiveCreateSet';
 import { CursivePlayer } from '../components/ipad/CursivePractice/CursivePlayer';
 import { CursiveMvpPlayer } from '../components/ipad/CursivePractice/CursiveMvpPlayer';
 import { MVP_LETTER_C_ID } from '../components/ipad/CursivePractice/mvp/rhythmClockMath';
 import { CursiveSetupHub } from '../components/ipad/CursiveSetup/CursiveSetupHub';
 import { Hand, PenTool, ArrowRight, Tablet, Settings } from 'lucide-react';
 
-type ZoneMode = 'home' | 'finger' | 'cursive-list' | 'cursive-play' | 'admin-setup';
+type ZoneMode = 'home' | 'finger' | 'cursive-list' | 'cursive-play' | 'cursive-create-set' | 'admin-setup';
 
 export const IPadInteractiveZone: React.FC = () => {
     const { isAdmin } = useAuth();
@@ -26,9 +27,14 @@ export const IPadInteractiveZone: React.FC = () => {
                     setSelectedExerciseId(id);
                     setMode('cursive-play');
                 }}
+                onCreateSet={() => setMode('cursive-create-set')}
                 onBack={() => setMode('home')}
             />
         );
+    }
+
+    if (mode === 'cursive-create-set') {
+        return <CursiveCreateSet onBack={() => setMode('cursive-list')} />;
     }
 
     if (mode === 'cursive-play' && selectedExerciseId) {

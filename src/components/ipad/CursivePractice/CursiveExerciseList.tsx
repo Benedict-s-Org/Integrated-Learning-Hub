@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { Play, Trophy, Zap, Clock, Music } from 'lucide-react';
+import { Play, Trophy, Zap, Clock, Music, Plus } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { MVP_LETTER_C_BPM, MVP_LETTER_C_ID } from './mvp/rhythmClockMath';
 
@@ -24,10 +24,11 @@ interface ExerciseStats {
 
 interface CursiveExerciseListProps {
     onSelect: (exerciseId: string) => void;
+    onCreateSet: () => void;
     onBack: () => void;
 }
 
-export const CursiveExerciseList: React.FC<CursiveExerciseListProps> = ({ onSelect, onBack }) => {
+export const CursiveExerciseList: React.FC<CursiveExerciseListProps> = ({ onSelect, onCreateSet, onBack }) => {
     const { user } = useAuth();
     const [exercises, setExercises] = useState<CursiveExercise[]>([]);
     const [stats, setStats] = useState<Record<string, ExerciseStats>>({});
@@ -121,6 +122,28 @@ export const CursiveExerciseList: React.FC<CursiveExerciseListProps> = ({ onSele
                 <div className="text-center py-4 text-slate-400">Loading exercises...</div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <button
+                        onClick={onCreateSet}
+                        className="group bg-white rounded-3xl p-4 shadow-sm border border-purple-100 hover:shadow-xl hover:border-purple-200 transition-all text-left relative overflow-hidden"
+                    >
+                        <div className="aspect-video bg-gradient-to-br from-purple-50 to-fuchsia-50 rounded-2xl mb-4 overflow-hidden relative flex flex-col items-center justify-center">
+                            <div className="w-14 h-14 bg-white rounded-2xl flex items-center justify-center text-purple-600 shadow-sm group-hover:scale-105 transition-transform">
+                                <Plus size={32} />
+                            </div>
+                            <div className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border shadow-sm bg-purple-100 text-purple-700 border-purple-200">
+                                Local Try-out
+                            </div>
+                        </div>
+                        <div className="flex justify-between items-start mb-2">
+                            <h3 className="font-bold text-lg text-slate-800 group-hover:text-purple-600 transition-colors">
+                                Create Set
+                            </h3>
+                        </div>
+                        <div className="flex items-center gap-2 mt-2 text-sm text-slate-400">
+                            <Clock size={14} />
+                            <span>Type a word · set BPM · draw joined path</span>
+                        </div>
+                    </button>
                     <button
                         onClick={() => onSelect(MVP_LETTER_C_ID)}
                         className="group bg-white rounded-3xl p-4 shadow-sm border border-blue-100 hover:shadow-xl hover:border-blue-200 transition-all text-left relative overflow-hidden"
