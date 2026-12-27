@@ -5,6 +5,8 @@ description: How to deploy frontend changes and Supabase Edge Functions
 To deploy your changes to the online environment, follow these steps:
 
 ### 1. Deploy Frontend Changes
+> Follow **One Approval Per Release** in `AGENTS.md`: only push/merge to `main` from a clean, approved release scope after explicit user approval (never push from a dirty workspace). Stop and re-request approval if scope changes, checks fail, or a material risk appears.
+
 Pushing to `main` runs the Cloud Build trigger (`cloudbuild.yaml` → Docker → Cloud Run `learning-hub`).
 
 ```bash
