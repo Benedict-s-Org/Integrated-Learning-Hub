@@ -14,6 +14,10 @@ import {
   attachGpuLossListeners,
   getClampedPixelRatio,
 } from '../applyBlockTextures';
+import { DEFAULT_BLOCKS_REGISTRY, getHotbarBlocks } from '../blocks';
+import { Crosshair } from '../hud/Crosshair';
+import { Hotbar } from '../hud/Hotbar';
+import { TouchControls, isTouchDevice } from '../hud/TouchControls';
 
 const WORLD_NAME = 'lc-mvp';
 const JOIN_SECRET = import.meta.env.VITE_VOXEL_JOIN_SECRET || 'dev';
@@ -25,8 +29,14 @@ type Status = 'boot' | 'connecting' | 'ready' | 'error';
 
 export function VoxelSandbox() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controlsRef = useRef<VOXELIZE.RigidControls | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const worldRef = useRef<VOXELIZE.World | null>(null);
+  const interactRef = useRef<VOXELIZE.VoxelInteract | null>(null);
   const [status, setStatus] = useState<Status>('boot');
   const [message, setMessage] = useState('Starting…');
+  const [selectedSlot, setSelectedSlot] = useState(1);
+  const [touchMode] = useState(() => isTouchDevice());
 
   useEffect(() => {
     if (!import.meta.env.DEV) {
@@ -44,6 +54,7 @@ export function VoxelSandbox() {
     let network: VOXELIZE.Network | null = null;
     let world: VOXELIZE.World | null = null;
     let controls: VOXELIZE.RigidControls | null = null;
+    let interact: VOXELIZE.VoxelInteract | null = null;
     let inputs: VOXELIZE.Inputs | null = null;
     let renderer: THREE.WebGPURenderer | null = null;
     let disconnectControls: (() => void) | null = null;
@@ -56,6 +67,7 @@ export function VoxelSandbox() {
       0.1,
       3000,
     );
+    cameraRef.current = camera;
 
     const resize = () => {
       if (!renderer || disposed || gpuLost) return;
@@ -112,6 +124,7 @@ export function VoxelSandbox() {
             camera.getWorldDirection(new THREE.Vector3()),
           );
           controls!.update();
+          interact?.update();
         }
         world.renderFrame(renderer, camera, null);
         VOXELIZE.setFrameTime(null);
@@ -134,9 +147,10 @@ export function VoxelSandbox() {
 
         const nextWorld = new VOXELIZE.World({ textureUnitDimension: 16 });
         world = nextWorld;
+        worldRef.current = nextWorld;
         const nextRenderer = new THREE.WebGPURenderer({
           antialias: true,
-          powerPreference: 'high-performance',
+          forceWebGL: true,
           canvas,
         });
         nextRenderer.setPixelRatio(getClampedPixelRatio());
@@ -171,7 +185,12 @@ export function VoxelSandbox() {
           nextWorld,
           { initialPosition: [0, 20, 0] },
         );
+        controlsRef.current = controls;
         disconnectControls = controls.connect(inputs);
+
+        interact = new VOXELIZE.VoxelInteract(camera, nextWorld);
+        nextWorld.add(interact);
+        interactRef.current = interact;
 
         network = new VOXELIZE.Network();
         network.register(nextWorld, controls);
@@ -253,9 +272,14 @@ export function VoxelSandbox() {
       network = null;
       world = null;
       controls = null;
+      interact = null;
       inputs = null;
       renderer = null;
       disconnectControls = null;
+      worldRef.current = null;
+      controlsRef.current = null;
+      interactRef.current = null;
+      cameraRef.current = null;
     };
   }, []);
 
@@ -283,6 +307,59 @@ export function VoxelSandbox() {
         ref={canvasRef}
         style={{ display: 'block', width: '100%', height: '100%' }}
       />
+      {status === 'ready' && (
+        <>
+          <Crosshair />
+          {touchMode && (
+            <TouchControls
+              onMove={(movement) => {
+                const c = controlsRef.current;
+                if (!c?.movements) return;
+                c.movements.front = movement.front;
+                c.movements.back = movement.back;
+                c.movements.left = movement.left;
+                c.movements.right = movement.right;
+              }}
+              onLook={(dx, dy) => {
+                const cam = cameraRef.current;
+                if (!cam) return;
+                const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+                euler.setFromQuaternion(cam.quaternion);
+                euler.y -= dx * 0.004;
+                euler.x -= dy * 0.004;
+                euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, euler.x));
+                cam.quaternion.setFromEuler(euler);
+              }}
+              onJump={(pressed) => {
+                const c = controlsRef.current;
+                if (c?.movements) c.movements.up = pressed;
+              }}
+              onBreak={() => {
+                const w = worldRef.current;
+                const target = interactRef.current?.target;
+                if (w && target) {
+                  w.updateVoxel(target[0], target[1], target[2], 0, { source: 'client' });
+                }
+              }}
+              onPlace={() => {
+                const w = worldRef.current;
+                const voxel = interactRef.current?.potential?.voxel;
+                const block = getHotbarBlocks(DEFAULT_BLOCKS_REGISTRY).find(
+                  (b) => b.hotbar === selectedSlot,
+                );
+                if (w && voxel && block) {
+                  w.updateVoxel(voxel[0], voxel[1], voxel[2], block.id, { source: 'client' });
+                }
+              }}
+            />
+          )}
+          <Hotbar
+            registry={DEFAULT_BLOCKS_REGISTRY}
+            selectedSlot={selectedSlot}
+            onSelectSlot={setSelectedSlot}
+          />
+        </>
+      )}
       <div
         style={{
           position: 'absolute',

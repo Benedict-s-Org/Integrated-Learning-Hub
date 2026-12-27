@@ -12,7 +12,7 @@ import {
   type CreateVoxelClientOptions,
   type VoxelClient,
 } from './createVoxelClient';
-import { DEFAULT_BLOCKS_REGISTRY, type BlocksRegistry } from './blocks';
+import { DEFAULT_BLOCKS_REGISTRY, getHotbarBlocks, type BlocksRegistry } from './blocks';
 import {
   DeniedToastGate,
   deniedMessageForCode,
@@ -22,6 +22,7 @@ import { Crosshair } from './hud/Crosshair';
 import { DeniedToasts, type ToastItem } from './hud/DeniedToasts';
 import { Hotbar } from './hud/Hotbar';
 import { SessionOverlays } from './hud/SessionOverlays';
+import { TouchControls, isTouchDevice } from './hud/TouchControls';
 import { ZoneIndicator } from './hud/ZoneIndicator';
 import {
   INITIAL_VOXEL_SESSION,
@@ -138,6 +139,7 @@ export function VoxelWorld({
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [zoneLabel, setZoneLabel] = useState('Spawn Plaza');
   const [fullscreen, setFullscreen] = useState(false);
+  const [touchMode] = useState(() => isTouchDevice());
 
   const dispatch = useCallback((event: VoxelSessionEvent) => {
     setSession((prev) => {
@@ -482,6 +484,18 @@ export function VoxelWorld({
       {showHud && (
         <>
           <Crosshair />
+          {touchMode && (
+            <TouchControls
+              onMove={(movement) => clientRef.current?.setMovement?.(movement)}
+              onLook={(dx, dy) => clientRef.current?.rotateCamera?.(dx, dy)}
+              onJump={(pressed) => clientRef.current?.setMovement?.({ up: pressed })}
+              onBreak={() => clientRef.current?.breakBlock?.()}
+              onPlace={() => {
+                const block = getHotbarBlocks(blocks).find((b) => b.hotbar === selectedSlot);
+                if (block) clientRef.current?.placeBlock?.(block.id);
+              }}
+            />
+          )}
           <Hotbar
             registry={blocks}
             selectedSlot={selectedSlot}

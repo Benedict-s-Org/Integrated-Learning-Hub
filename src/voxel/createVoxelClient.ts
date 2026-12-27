@@ -118,6 +118,16 @@ export type VoxelClient = {
     event: K,
     cb: (payload: VoxelClientEventMap[K]) => void,
   ) => () => void;
+  setMovement?: (dir: {
+    front?: boolean;
+    back?: boolean;
+    left?: boolean;
+    right?: boolean;
+    up?: boolean;
+  }) => void;
+  rotateCamera?: (dx: number, dy: number) => void;
+  breakBlock?: () => boolean;
+  placeBlock?: (blockId: number) => boolean;
   /** Test / E2E hooks — available after `start` succeeds. */
   debug: VoxelClientDebugApi;
 };
@@ -192,6 +202,7 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
   let inputs: VoxelTestEngine['inputs'] | VOXELIZE.Inputs | null = null;
   let events: VoxelTestEngine['events'] | VOXELIZE.Events | null = null;
   let peers: VOXELIZE.Peers | null = null;
+  let interact: VOXELIZE.VoxelInteract | null = null;
   let mesherWorker: { terminate: () => void } | null = null;
   let raf: (cb: FrameRequestCallback) => number = requestAnimationFrame;
   let caf: (id: number) => void = cancelAnimationFrame;
@@ -423,6 +434,7 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
     inputs = null;
     events = null;
     peers = null;
+    interact = null;
     started = false;
 
     if (state !== 'idle') {
@@ -541,7 +553,7 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
 
       const webgpu = new THREE.WebGPURenderer({
         antialias: true,
-        powerPreference: 'high-performance',
+        forceWebGL: true,
         canvas,
       });
       webgpu.setPixelRatio(getClampedPixelRatio());
@@ -597,6 +609,10 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       controls = rigid as unknown as VoxelTestEngine['controls'];
       disconnectControls = rigid.connect(voxelInputs);
 
+      const voxelInteract = new VOXELIZE.VoxelInteract(perspective, voxelWorld);
+      voxelWorld.add(voxelInteract);
+      interact = voxelInteract;
+
       const voxelNetwork = new VOXELIZE.Network();
       network = voxelNetwork as unknown as VoxelTestEngine['network'];
       const voxelEvents = new VOXELIZE.Events();
@@ -638,6 +654,7 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
               perspective.getWorldDirection(new THREE.Vector3()),
             );
             rigid.update();
+            voxelInteract.update();
             peers?.update?.();
           }
           voxelWorld.renderFrame(webgpu, perspective, null);
@@ -713,5 +730,44 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
     }
   };
 
-  return { start, dispose, on, debug };
+  const setMovement: NonNullable<VoxelClient['setMovement']> = (dir) => {
+    const rigid = controls as unknown as VOXELIZE.RigidControls | null;
+    if (!rigid?.movements) return;
+    if (dir.front !== undefined) rigid.movements.front = dir.front;
+    if (dir.back !== undefined) rigid.movements.back = dir.back;
+    if (dir.left !== undefined) rigid.movements.left = dir.left;
+    if (dir.right !== undefined) rigid.movements.right = dir.right;
+    if (dir.up !== undefined) rigid.movements.up = dir.up;
+  };
+
+  const rotateCamera: NonNullable<VoxelClient['rotateCamera']> = (dx, dy) => {
+    const rigid = controls as unknown as VOXELIZE.RigidControls | null;
+    const cam = camera as THREE.PerspectiveCamera | null;
+    if (!rigid || !cam) return;
+    const sensitivity = 0.004;
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    euler.setFromQuaternion(cam.quaternion);
+    euler.y -= dx * sensitivity;
+    euler.x -= dy * sensitivity;
+    euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, euler.x));
+    cam.quaternion.setFromEuler(euler);
+  };
+
+  const breakBlock: NonNullable<VoxelClient['breakBlock']> = () => {
+    const w = world as unknown as VOXELIZE.World | null;
+    const target = interact?.target;
+    if (!w || !target) return false;
+    w.updateVoxel(target[0], target[1], target[2], 0, { source: 'client' });
+    return true;
+  };
+
+  const placeBlock: NonNullable<VoxelClient['placeBlock']> = (blockId) => {
+    const w = world as unknown as VOXELIZE.World | null;
+    const voxel = interact?.potential?.voxel;
+    if (!w || !voxel || blockId <= 0) return false;
+    w.updateVoxel(voxel[0], voxel[1], voxel[2], blockId, { source: 'client' });
+    return true;
+  };
+
+  return { start, dispose, on, setMovement, rotateCamera, breakBlock, placeBlock, debug };
 }
