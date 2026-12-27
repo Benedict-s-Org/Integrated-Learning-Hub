@@ -35,7 +35,9 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
   // Use refs to track playing state for the async loops to avoid closure issues
   const isPlayingRef = useRef(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const cancelBrowserSpeechRef = useRef<(() => void) | null>(null);
   const playbackGenerationRef = useRef(0);
 
   useEffect(() => {
@@ -81,6 +83,11 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
     isPlayingRef.current = false;
     window.speechSynthesis.cancel();
     utteranceRef.current = null;
+    if (cancelBrowserSpeechRef.current) {
+      const cancel = cancelBrowserSpeechRef.current;
+      cancelBrowserSpeechRef.current = null;
+      cancel();
+    }
     const audio = currentAudioRef.current;
     currentAudioRef.current = null;
     if (audio) {
@@ -144,21 +151,54 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
         return;
       }
 
+      if (cancelBrowserSpeechRef.current) {
+        const cancelPrevious = cancelBrowserSpeechRef.current;
+        cancelBrowserSpeechRef.current = null;
+        cancelPrevious();
+      }
+
+      let settled = false;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        if (cancelBrowserSpeechRef.current === finish) {
+          cancelBrowserSpeechRef.current = null;
+        }
+        if (utteranceRef.current === utterance) {
+          utteranceRef.current = null;
+        }
+        resolve();
+      };
+
       window.speechSynthesis.cancel();
       const utterance = createUtterance(word, currentVoice);
       utteranceRef.current = utterance; // Keep reference so Chrome does not GC mid-speak
+      cancelBrowserSpeechRef.current = finish;
+
+      // Guard against browsers where speechSynthesis never fires onend/onerror.
+      const timeoutMs = Math.min(15000, Math.max(4000, word.length * 250));
+      timeoutId = setTimeout(finish, timeoutMs);
 
       utterance.onend = () => {
-        utteranceRef.current = null;
-        resolve();
+        finish();
       };
       utterance.onerror = (event) => {
         console.error('[SpellingPreview] Browser utterance error:', event);
-        utteranceRef.current = null;
-        resolve();
+        finish();
       };
 
-      window.speechSynthesis.speak(utterance);
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch (event) {
+        console.error('[SpellingPreview] Browser speak threw:', event);
+        finish();
+      }
     });
   };
 
@@ -171,8 +211,12 @@ const SpellingPreview: React.FC<SpellingPreviewProps> = ({ title, words, onNext,
     if (!playableUrl) return false;
     if (!isPlayingRef.current || generation !== playbackGenerationRef.current) return false;
 
+    // Reuse a single audio element so Play All stays on the primed element across words.
     // Assign before playAudioUrl waits for `ended`, so Stop can pause this element.
-    const audio = new Audio();
+    if (!previewAudioRef.current) {
+      previewAudioRef.current = new Audio();
+    }
+    const audio = previewAudioRef.current;
     currentAudioRef.current = audio;
 
     try {

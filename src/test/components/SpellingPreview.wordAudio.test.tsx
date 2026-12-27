@@ -303,11 +303,77 @@ describe('SpellingPreview word audio confirmation', () => {
       await user.click(screen.getByRole('button', { name: /^stop$/i }));
 
       expect(pause).toHaveBeenCalled();
-      const playing = vi.mocked(playAudioUrl).mock.calls.at(-1)?.[1];
+      const calls = vi.mocked(playAudioUrl).mock.calls;
+      const playing = calls[calls.length - 1]?.[1];
       expect(playing).toBeInstanceOf(HTMLMediaElement);
       expect(pause.mock.instances).toContain(playing);
     } finally {
       pause.mockRestore();
     }
+  });
+
+  it('advances to the next word and stops at the end when cloud playback errors', async () => {
+    vi.mocked(playAudioUrl)
+      .mockRejectedValueOnce(new Error('Audio element failed to load/play'))
+      .mockResolvedValueOnce({} as HTMLAudioElement);
+
+    const user = userEvent.setup();
+    renderPreview();
+
+    await user.click(await screen.findByRole('button', { name: /play all/i }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Audio confirmed 1/2')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /play all/i })).toBeEnabled();
+      },
+      { timeout: 4000 }
+    );
+
+    expect(vi.mocked(fetchCloudAudioRich).mock.calls.map((c) => c[0])).toEqual(['cat', 'dog']);
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows individual word playback after Stop interrupts Play All', async () => {
+    vi.mocked(playAudioUrl)
+      .mockImplementationOnce(() => new Promise<HTMLAudioElement>(() => {}))
+      .mockResolvedValueOnce({} as HTMLAudioElement);
+
+    const user = userEvent.setup();
+    renderPreview();
+
+    await user.click(await screen.findByRole('button', { name: /play all/i }));
+    await waitFor(() => {
+      expect(playAudioUrl).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole('button', { name: /^stop$/i }));
+    const playButtons = screen.getAllByRole('button', { name: /^play$/i });
+    expect(playButtons[1]).toBeEnabled();
+
+    await user.click(playButtons[1]);
+    await waitFor(() => {
+      expect(playAudioUrl).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Audio confirmed 1/2')).toBeInTheDocument();
+    });
+  });
+
+  it('reuses a single audio element across consecutive Play All words', async () => {
+    const user = userEvent.setup();
+    renderPreview();
+
+    await user.click(await screen.findByRole('button', { name: /play all/i }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Audio confirmed 2/2')).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
+
+    const calls = vi.mocked(playAudioUrl).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.[1]).toBeInstanceOf(HTMLMediaElement);
+    expect(calls[1]?.[1]).toBe(calls[0]?.[1]);
   });
 });
