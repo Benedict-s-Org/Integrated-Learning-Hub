@@ -159,6 +159,13 @@ function checkConfig() {
     'Dockerfile must create and USER voxel',
   );
   assert(
+    /mkdir[\s\S]*\/backups/.test(dockerfile) &&
+      /chown[\s\S]*\/backups/.test(dockerfile),
+    'dockerfile-backups-owned',
+    'runtime image pre-creates /backups owned by voxel for named-volume seed',
+    'Dockerfile must mkdir and chown /backups so voxel-backups inherits write access',
+  );
+  assert(
     /cargo build --release --locked/.test(dockerfile),
     'dockerfile-release-locked',
     'image builds lc-voxel-server --release --locked',

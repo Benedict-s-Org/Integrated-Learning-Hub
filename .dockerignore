@@ -6,3 +6,5 @@ dist
 .env
 .env.local
 README.md
+voxel-server/target
+voxel-server/data

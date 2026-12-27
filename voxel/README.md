@@ -73,12 +73,18 @@ Never remove the old public key before the private key on the Edge Function has 
 
 ## Hub SPA / Cloud Run
 
-The Hub SPA stays on Cloud Run (`cloudbuild.yaml` / `npx vite build`). Set public client placeholders in the Hub build env only:
+The Hub SPA stays on Cloud Run (`cloudbuild.yaml` / `npx vite build`). The Hub `Dockerfile` accepts public build-args `VITE_VOXEL_SERVER_URL` and `VITE_VOXEL_JOIN_SECRET`. `cloudbuild.yaml` maps them from trigger substitutions `_VITE_VOXEL_SERVER_URL` (default `/vx`) and `_VITE_VOXEL_JOIN_SECRET` (default `dev`).
 
-- `VITE_VOXEL_SERVER_URL` (default `/vx` when the Hub reverse-proxies, or the public `https://play.<domain>/vx` base)
-- `VITE_VOXEL_JOIN_SECRET` (public join secret; not a security control)
+For live cutover, set the trigger substitutions to the public Caddy base (for example `https://play.<domain>/vx`) and the same public join secret as `VOXEL_JOIN_SECRET` on the VM. Ticket `wsUrl` from `voxelize-ticket` still takes precedence at connect time. Deploy the Edge Function and apply `supabase/migrations/20261210000000_voxel_sessions.sql` before opening Learning Community to students.
 
-Ticket `wsUrl` from `voxelize-ticket` takes precedence at connect time. Deploy the Edge Function and apply `supabase/migrations/20261210000000_voxel_sessions.sql` before opening Learning Community to students.
+### Supabase Edge Function secrets (`voxelize-ticket`)
+
+Set these with `supabase secrets set` (values never belong in git or in `voxel/.env`):
+
+- `VOXEL_TICKET_PRIVATE_KEY` — Ed25519 private PEM from `node scripts/gen-voxel-keys.mjs` (pair with server public keys).
+- `VOXEL_TICKET_KID` — signing kid (must match a `kid:` entry in `VOXEL_TICKET_PUBLIC_KEYS`; production kids must not start with `dev-`).
+- `VOXEL_WS_URL` — absolute browser WebSocket URL returned to clients, for example `wss://play.<domain>/vx/ws/`.
+- `HUB_ALLOWED_ORIGINS` — Hub browser Origin allowlist for the Edge Function CORS gate, for example `https://learninghub.benedicttsang.uk`.
 
 ## Local
 
@@ -138,7 +144,7 @@ docker compose -f voxel/docker-compose.yml ps
 curl -fsS https://play.example.com/vx/health
 ```
 
-World files live in the `voxel-data` volume at `/data` (`VOXEL_DATA_DIR=/data/worlds`). Snapshots live in `voxel-backups` at `/backups/daily`. `caddy-data` and `caddy-config` hold Caddy's certificate storage.
+World files live in the `voxel-data` volume at `/data` (`VOXEL_DATA_DIR=/data/worlds`). Snapshots live in `voxel-backups` at `/backups/daily`. Fresh named volumes inherit `/data` and `/backups` ownership from the image (uid `10001` / user `voxel`). `caddy-data` and `caddy-config` hold Caddy's certificate storage.
 
 ## Backup and restore
 
@@ -173,14 +179,15 @@ npm run test:voxel-deploy
 
 That script also asserts Compose / Caddy / Dockerfile / `.env.example` / restore-script invariants without printing secrets.
 
-## Deploy verification checklist (PLAN 5.4)
+## Deploy verification checklist (PLAN 5.4 / VX-16)
 
 1. `node scripts/voxel-deploy-check.mjs --build` passes (config + backup/restore drill).
 2. `docker compose -f voxel/docker-compose.yml ps` shows `voxel-server` and `caddy` healthy; host port 4000 is not published.
-3. `curl -fsS https://<site>/vx/health` succeeds.
-4. Hub build has `VITE_VOXEL_*` public placeholders; Edge secrets hold `VOXEL_TICKET_PRIVATE_KEY`, `VOXEL_TICKET_KID`, and `VOXEL_WS_URL`.
-5. `voxel_sessions` migration applied; `supabase functions deploy voxelize-ticket` completed.
-6. One live `--backup-now` (or scheduled run) and one restore drill against a disposable copy have been recorded.
+3. `curl -fsS https://<site>/vx/health` succeeds; a browser Origin of `https://learninghub.benedicttsang.uk` is allowed and other Origins are `403`.
+4. Cloud Build trigger substitutions `_VITE_VOXEL_SERVER_URL` / `_VITE_VOXEL_JOIN_SECRET` match the public Caddy `/vx` base and VM `VOXEL_JOIN_SECRET`.
+5. Edge secrets hold `VOXEL_TICKET_PRIVATE_KEY`, `VOXEL_TICKET_KID`, `VOXEL_WS_URL`, and `HUB_ALLOWED_ORIGINS`; public half is only on the VM as `VOXEL_TICKET_PUBLIC_KEYS`.
+6. `voxel_sessions` migration applied; `supabase functions deploy voxelize-ticket` completed.
+7. One live `--backup-now` on the `voxel-backups` volume and one restore drill (stop server → `scripts/voxel-restore.sh` → start) have been recorded.
 
 ## Logs
 

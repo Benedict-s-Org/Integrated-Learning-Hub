@@ -6,10 +6,15 @@ WORKDIR /app
 # Build arguments for environment variables
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_ANON_KEY
+# Public Learning Community voxel placeholders (ticket wsUrl still wins at connect).
+ARG VITE_VOXEL_SERVER_URL=/vx
+ARG VITE_VOXEL_JOIN_SECRET=dev
 
 # Set environment variables for the build
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
 ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+ENV VITE_VOXEL_SERVER_URL=$VITE_VOXEL_SERVER_URL
+ENV VITE_VOXEL_JOIN_SECRET=$VITE_VOXEL_JOIN_SECRET
 
 # Copy package files
 COPY package*.json ./
