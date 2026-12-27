@@ -3,6 +3,11 @@ import * as THREE from 'three/webgpu';
 import { fetchVoxelTicket, type VoxelTicketPayload } from '@/services/voxelTicketService';
 import { DEFAULT_BLOCKS_REGISTRY, type BlocksRegistry } from './blocks';
 import { deniedMessageForCode, type LcDeniedPayload } from './deniedToast';
+import {
+  applyDefaultBlockTextures,
+  attachGpuLossListeners,
+  getClampedPixelRatio,
+} from './applyBlockTextures';
 
 export type VoxelClientState =
   | 'idle'
@@ -161,7 +166,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
     (import.meta.env.VITE_VOXEL_JOIN_SECRET as string | undefined) ??
     'dev';
   const blocks = options.blocks ?? DEFAULT_BLOCKS_REGISTRY;
-  void blocks; // registry ready for C3.4/C4 hotbar wiring
 
   const listeners: ListenerMap = {
     state: new Set(),
@@ -175,7 +179,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
   let started = false;
   let state: VoxelClientState = 'idle';
   let animationFrameId: number | null = null;
-  let containerEl: HTMLElement | null = null;
   let canvasEl: HTMLCanvasElement | null = null;
   let removeDomListeners: (() => void) | null = null;
   let disconnectControls: (() => void) | null = null;
@@ -357,7 +360,7 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       /* ignore */
     }
     try {
-      renderer?.forceContextLoss?.();
+      (renderer as { forceContextLoss?: () => void } | null)?.forceContextLoss?.();
     } catch {
       /* ignore */
     }
@@ -398,7 +401,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       }
     }
     canvasEl = null;
-    containerEl = null;
 
     try {
       mesherWorker?.terminate();
@@ -436,7 +438,6 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       return;
     }
     started = true;
-    containerEl = container;
 
     try {
       setState('fetchingTicket');
@@ -503,13 +504,13 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
           if (disposed || !world || !renderer || !camera) return;
           animationFrameId = raf(animate);
           if (world.isInitialized) {
-            world.update?.(
-              controls!.object.position,
-              camera.getWorldDirection(new THREE.Vector3()),
+            testEngine.world.update?.(
+              testEngine.controls.object.position,
+              testEngine.camera.getWorldDirection(new THREE.Vector3()),
             );
-            controls?.update?.();
+            testEngine.controls.update?.();
           }
-          world.renderFrame?.(renderer, camera, null);
+          testEngine.world.renderFrame?.(testEngine.renderer, testEngine.camera, null);
           void timestamp;
         };
         animate();
@@ -543,10 +544,49 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
         powerPreference: 'high-performance',
         canvas,
       });
-      webgpu.setPixelRatio(window.devicePixelRatio || 1);
+      webgpu.setPixelRatio(getClampedPixelRatio());
       await webgpu.init();
-      if (disposed) return;
+      if (disposed) {
+        try {
+          voxelWorld.dispose();
+        } catch {
+          /* ignore */
+        }
+        try {
+          (webgpu as { forceContextLoss?: () => void }).forceContextLoss?.();
+        } catch {
+          /* ignore */
+        }
+        try {
+          webgpu.dispose();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
       renderer = webgpu as unknown as VoxelTestEngine['renderer'];
+
+      let gpuLost = false;
+      const stopProdLoop = () => {
+        if (animationFrameId !== null) {
+          caf(animationFrameId);
+          animationFrameId = null;
+        }
+      };
+
+      const removeGpuListeners = attachGpuLossListeners(
+        canvas,
+        webgpu as unknown as {
+          backend?: { device?: { lost?: Promise<{ message?: string; reason?: string }> } };
+        },
+        (reason) => {
+          if (disposed) return;
+          gpuLost = true;
+          stopProdLoop();
+          setState('error');
+          emit('error', { message: reason });
+        },
+      );
 
       const voxelInputs = new VOXELIZE.Inputs();
       inputs = voxelInputs;
@@ -575,17 +615,50 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       bindSocketClose(voxelNetwork);
 
       const resize = () => {
-        if (!renderer || !camera || disposed) return;
+        if (!renderer || !camera || disposed || gpuLost) return;
         const width = container.clientWidth || window.innerWidth;
         const height = container.clientHeight || window.innerHeight;
         camera.aspect = width / Math.max(height, 1);
         camera.updateProjectionMatrix();
-        (renderer as THREE.WebGPURenderer).setSize(width, height);
+        (renderer as THREE.WebGPURenderer).setPixelRatio(getClampedPixelRatio());
+        (renderer as THREE.WebGPURenderer).setSize(width, height, false);
+      };
+      const startProdLoop = () => {
+        if (disposed || gpuLost || animationFrameId !== null || document.hidden) return;
+        const animate = (timestamp?: number) => {
+          if (disposed || gpuLost || document.hidden || !voxelWorld || !webgpu) {
+            animationFrameId = null;
+            return;
+          }
+          animationFrameId = raf(animate);
+          VOXELIZE.setFrameTime(timestamp ?? null);
+          if (voxelWorld.isInitialized) {
+            voxelWorld.update(
+              rigid.object.position,
+              perspective.getWorldDirection(new THREE.Vector3()),
+            );
+            rigid.update();
+            peers?.update?.();
+          }
+          voxelWorld.renderFrame(webgpu, perspective, null);
+          VOXELIZE.setFrameTime(null);
+        };
+        animationFrameId = raf(animate);
+      };
+      const handleVisibilityChange = () => {
+        if (document.hidden) {
+          stopProdLoop();
+        } else if (voxelWorld.isInitialized) {
+          startProdLoop();
+        }
       };
       resize();
       window.addEventListener('resize', resize);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
       removeDomListeners = () => {
         window.removeEventListener('resize', resize);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        removeGpuListeners();
       };
 
       let initialTicket: string | null = session.ticket;
@@ -615,25 +688,20 @@ export function createVoxelClient(options: CreateVoxelClientOptions = {}): Voxel
       await voxelWorld.initialize();
       if (disposed) return;
 
+      applyDefaultBlockTextures(
+        voxelWorld as unknown as {
+          applyBlockTexture: (
+            idOrName: number | string,
+            faceNames: string,
+            source: unknown,
+          ) => void;
+        },
+        blocks,
+      );
       voxelWorld.renderRadius = 6;
       emit('chunkProgress', { loaded: 1, total: 1 });
 
-      const animate = (timestamp?: number) => {
-        if (disposed || !voxelWorld || !webgpu) return;
-        animationFrameId = raf(animate);
-        VOXELIZE.setFrameTime(timestamp ?? null);
-        if (voxelWorld.isInitialized) {
-          voxelWorld.update(
-            rigid.object.position,
-            perspective.getWorldDirection(new THREE.Vector3()),
-          );
-          rigid.update();
-          peers?.update?.();
-        }
-        voxelWorld.renderFrame(webgpu, perspective, null);
-        VOXELIZE.setFrameTime(null);
-      };
-      animate();
+      startProdLoop();
 
       setState('ready');
     } catch (err) {

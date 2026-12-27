@@ -9,6 +9,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as VOXELIZE from '@voxelize/core';
 import * as THREE from 'three/webgpu';
 import '@voxelize/core/styles.css';
+import {
+  applyDefaultBlockTextures,
+  attachGpuLossListeners,
+  getClampedPixelRatio,
+} from '../applyBlockTextures';
 
 const WORLD_NAME = 'lc-mvp';
 const JOIN_SECRET = import.meta.env.VITE_VOXEL_JOIN_SECRET || 'dev';
@@ -34,6 +39,7 @@ export function VoxelSandbox() {
     if (!canvas) return;
 
     let disposed = false;
+    let gpuLost = false;
     let frameId = 0;
     let network: VOXELIZE.Network | null = null;
     let world: VOXELIZE.World | null = null;
@@ -41,6 +47,7 @@ export function VoxelSandbox() {
     let inputs: VOXELIZE.Inputs | null = null;
     let renderer: THREE.WebGPURenderer | null = null;
     let disconnectControls: (() => void) | null = null;
+    let removeGpuListeners: (() => void) | null = null;
 
     const camera = new THREE.PerspectiveCamera(
       75,
@@ -51,12 +58,73 @@ export function VoxelSandbox() {
     );
 
     const resize = () => {
-      if (!renderer) return;
+      if (!renderer || disposed || gpuLost) return;
       const width = canvas.clientWidth || window.innerWidth;
       const height = canvas.clientHeight || window.innerHeight;
       camera.aspect = width / Math.max(height, 1);
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
+      renderer.setPixelRatio(getClampedPixelRatio());
+      renderer.setSize(width, height, false);
+    };
+
+    const stopLoop = () => {
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+    };
+
+    const disposeRenderer = (target: THREE.WebGPURenderer | null) => {
+      if (!target) return;
+      try {
+        (target as { forceContextLoss?: () => void }).forceContextLoss?.();
+      } catch {
+        /* ignore */
+      }
+      try {
+        target.dispose();
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const disposeWorld = (target: VOXELIZE.World | null) => {
+      if (!target) return;
+      try {
+        target.dispose();
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const startLoop = () => {
+      if (disposed || gpuLost || frameId || document.hidden) return;
+      const animate = (timestamp?: number) => {
+        if (disposed || gpuLost || document.hidden || !world || !renderer) {
+          frameId = 0;
+          return;
+        }
+        frameId = requestAnimationFrame(animate);
+        VOXELIZE.setFrameTime(timestamp ?? null);
+        if (world.isInitialized) {
+          world.update(
+            controls!.object.position,
+            camera.getWorldDirection(new THREE.Vector3()),
+          );
+          controls!.update();
+        }
+        world.renderFrame(renderer, camera, null);
+        VOXELIZE.setFrameTime(null);
+      };
+      frameId = requestAnimationFrame(animate);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else if (world?.isInitialized) {
+        startLoop();
+      }
     };
 
     const start = async () => {
@@ -64,44 +132,49 @@ export function VoxelSandbox() {
         setStatus('connecting');
         setMessage(`Connecting to ${SERVER_URL} (anon / world ${WORLD_NAME})…`);
 
-        world = new VOXELIZE.World({ textureUnitDimension: 16 });
-        renderer = new THREE.WebGPURenderer({
+        const nextWorld = new VOXELIZE.World({ textureUnitDimension: 16 });
+        world = nextWorld;
+        const nextRenderer = new THREE.WebGPURenderer({
           antialias: true,
           powerPreference: 'high-performance',
           canvas,
         });
-        renderer.setPixelRatio(window.devicePixelRatio || 1);
+        nextRenderer.setPixelRatio(getClampedPixelRatio());
+        await nextRenderer.init();
+        if (disposed) {
+          disposeWorld(nextWorld);
+          disposeRenderer(nextRenderer);
+          world = null;
+          return;
+        }
+        renderer = nextRenderer;
         resize();
-        await renderer.init();
-        if (disposed) return;
+
+        removeGpuListeners = attachGpuLossListeners(
+          canvas,
+          nextRenderer as unknown as {
+            backend?: { device?: { lost?: Promise<{ message?: string; reason?: string }> } };
+          },
+          (reason) => {
+            if (disposed) return;
+            gpuLost = true;
+            stopLoop();
+            setStatus('error');
+            setMessage(reason);
+          },
+        );
 
         inputs = new VOXELIZE.Inputs();
         controls = new VOXELIZE.RigidControls(
           camera,
-          renderer.domElement,
-          world,
+          nextRenderer.domElement,
+          nextWorld,
           { initialPosition: [0, 20, 0] },
         );
         disconnectControls = controls.connect(inputs);
 
         network = new VOXELIZE.Network();
-        network.register(world, controls);
-
-        const animate = (timestamp?: number) => {
-          if (disposed || !world || !renderer) return;
-          frameId = requestAnimationFrame(animate);
-          VOXELIZE.setFrameTime(timestamp ?? null);
-          if (world.isInitialized) {
-            world.update(
-              controls!.object.position,
-              camera.getWorldDirection(new THREE.Vector3()),
-            );
-            controls!.update();
-          }
-          world.renderFrame(renderer, camera, null);
-          VOXELIZE.setFrameTime(null);
-        };
-        animate();
+        network.register(nextWorld, controls);
 
         await network.connect(SERVER_URL, {
           secret: JOIN_SECRET,
@@ -113,10 +186,20 @@ export function VoxelSandbox() {
         await network.join(WORLD_NAME);
         if (disposed) return;
 
-        await world.initialize();
+        await nextWorld.initialize();
         if (disposed) return;
 
-        world.renderRadius = 6;
+        applyDefaultBlockTextures(
+          nextWorld as unknown as {
+            applyBlockTexture: (
+              idOrName: number | string,
+              faceNames: string,
+              source: unknown,
+            ) => void;
+          },
+        );
+        nextWorld.renderRadius = 6;
+        startLoop();
         setStatus('ready');
         setMessage(
           `Connected to ${WORLD_NAME}. Click canvas, then WASD + mouse. Esc releases pointer.`,
@@ -124,6 +207,7 @@ export function VoxelSandbox() {
       } catch (err) {
         if (disposed) return;
         console.error('[VoxelSandbox]', err);
+        stopLoop();
         setStatus('error');
         setMessage(
           err instanceof Error
@@ -134,12 +218,16 @@ export function VoxelSandbox() {
     };
 
     window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     void start();
 
     return () => {
       disposed = true;
       window.removeEventListener('resize', resize);
-      cancelAnimationFrame(frameId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stopLoop();
+      removeGpuListeners?.();
+      removeGpuListeners = null;
       try {
         network?.disconnect();
       } catch {
@@ -160,11 +248,8 @@ export function VoxelSandbox() {
       } catch {
         /* ignore */
       }
-      try {
-        renderer?.dispose();
-      } catch {
-        /* ignore */
-      }
+      disposeWorld(world);
+      disposeRenderer(renderer);
       network = null;
       world = null;
       controls = null;
