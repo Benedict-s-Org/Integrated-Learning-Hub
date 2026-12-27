@@ -23,7 +23,7 @@ These rules supersede any legacy auto-push/auto-merge workflow for this reposito
   2. Test / build verification status
   3. Deployment / migration status (always state whether push, migration, or deploy occurred)
 
-> Note: Legacy files `.cursorrules`, `.cursor/rules/commit-push-updates-web.mdc`, and `.agent/workflows/deploy.md` still describe older one-shot push/merge/deploy flows. When working under Antigravity, follow this `AGENTS.md` section instead.
+> Note: `.cursorrules`, `.cursor/rules/commit-push-updates-web.mdc`, and `.agent/workflows/deploy.md` are aligned with the **One Approval Per Release** rule above.
 
 ## Elephant-Goldfish Model (EGM)
 
