@@ -979,7 +979,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
 
     if (q.day) {
       setSelectedDay(q.day);
-    } else {
+    } else if (!inventoryCropPinnedRef.current) {
       setAutoFetchedCrop(null);
     }
 
@@ -1608,7 +1608,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
   return (
     <div className="flex flex-col h-full bg-slate-50 overflow-hidden" ref={containerRef}>
       {/* Header */}
-      <div className="p-4 bg-white border-b flex items-center justify-between gap-4 sticky top-0 z-10 shadow-sm">
+      <div className="p-3 sm:p-4 bg-white border-b flex flex-wrap items-center justify-between gap-3 sm:gap-4 sticky top-0 z-10 shadow-sm">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-indigo-100 text-indigo-600 rounded-lg">
             <FileText className="w-5 h-5" />
@@ -1648,10 +1648,10 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
         </div>
       </div>
 
-      <div className={`flex-1 flex overflow-hidden transition-all duration-300 ${isResetting ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}>
-        {/* LEFT: NOTION BANK SIDEBAR (20% W) */}
+      <div className={`flex-1 flex flex-col lg:flex-row overflow-hidden transition-all duration-300 ${isResetting ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}`}>
+        {/* LEFT: NOTION BANK SIDEBAR (20% W on desktop, stacked on mobile/tablet) */}
         {step === 'workspace' && (
-          <div className="w-1/5 border-r bg-white flex flex-col shadow-[4px_0_15px_rgba(0,0,0,0.02)] z-10 transition-all duration-300 overflow-hidden">
+          <div className="w-full max-h-[38vh] lg:max-h-none lg:w-1/5 lg:min-w-[220px] border-b lg:border-b-0 lg:border-r bg-white flex flex-col shadow-[4px_0_15px_rgba(0,0,0,0.02)] z-10 transition-all duration-300 overflow-hidden shrink-0">
             <div className="px-5 py-4 border-b flex flex-col gap-3 bg-slate-50/80 backdrop-blur-sm sticky top-0 z-10 w-full">
               <div className="flex flex-col gap-2.5">
                 <h3 className="font-black text-slate-800 text-[10px] uppercase tracking-[0.2em] flex items-center gap-2">
@@ -2199,7 +2199,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
 
               {/* MIDDLE: PDF & CROPPING (FULL WIDTH) */}
               <div className="flex-1 flex flex-col gap-4 overflow-hidden min-h-[450px]">
-                <div className="flex items-center justify-between bg-white px-6 py-4 rounded-[2rem] shadow-xl border border-slate-100 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 sm:px-6 py-3 sm:py-4 rounded-[2rem] shadow-xl border border-slate-100 shrink-0">
                   <div className="flex items-center gap-4">
                     {selectedPdf?.pageId !== 'inventory' ? (
                       <div className="flex items-center gap-1 p-1 bg-slate-50 rounded-xl border border-slate-100">
@@ -2217,8 +2217,8 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                     )}
                   </div>
                   
-                  <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-3 pr-4 border-r-2 border-slate-100">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+                    <div className="flex items-center gap-3 pr-2 sm:pr-4 border-r-0 sm:border-r-2 border-slate-100">
                       <span className="text-[10px] font-black text-slate-800 uppercase tracking-[0.2em] flex items-center gap-2">
                         <FileText className="w-4 h-4 text-indigo-600" /> Evidence Canvas
                       </span>
@@ -2226,7 +2226,7 @@ export const ReadingPracticeCreator: React.FC<ReadingPracticeCreatorProps> = ({
                     
                     <button 
                       onClick={handleStartNewQuestion} 
-                      className="flex items-center gap-2 px-6 py-3 bg-white text-slate-600 hover:text-red-600 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border-2 border-slate-100 hover:border-red-100 shadow-sm group"
+                      className="min-h-[40px] flex items-center gap-2 px-4 sm:px-6 py-2.5 sm:py-3 bg-white text-slate-600 hover:text-red-600 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border-2 border-slate-100 hover:border-red-100 shadow-sm group"
                     >
                       <RotateCcw className="w-3.5 h-3.5 group-hover:-rotate-90 transition-transform" /> Full Reset (Blank Slot)
                     </button>
