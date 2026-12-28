@@ -125,7 +125,6 @@ export function E2eHarness() {
       <div data-testid="voxel-e2e-harness" data-role={params.ticketRole} data-sub={params.sub}>
         <LearningCommunityPage
           fetchTicket={fetchTicket}
-          forceDesktopPlay
           onExit={() => {
             window.location.assign('/voxel-e2e?signedIn=0');
           }}

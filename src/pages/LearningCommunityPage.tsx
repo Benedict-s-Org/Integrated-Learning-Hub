@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import type { VoxelTicketPayload } from '@/services/voxelTicketService';
@@ -9,39 +9,17 @@ interface LearningCommunityPageProps {
   /** Optional overrides used by unit / Playwright E2E harnesses. */
   fetchTicket?: () => Promise<VoxelTicketPayload>;
   createClient?: (options?: CreateVoxelClientOptions) => VoxelClient;
-  /** Force desktop play path (E2E). */
-  forceDesktopPlay?: boolean;
 }
 
 const VoxelWorld = lazy(() => import('@/voxel/VoxelWorld'));
 
 const RULES_COPY =
-  'Build only inside colored Build Zones. You can only remove blocks you placed. Press Esc to release the mouse.';
-
-const MOBILE_UNSUPPORTED_COPY =
-  'Please use a computer with a keyboard and mouse.';
-
-/**
- * MVP play requires fine pointer + hover (keyboard/mouse desktop).
- * Touch-only / coarse-pointer devices get a static message instead of pointer-lock 3D.
- */
-export function supportsDesktopVoxelPlay(
-  matchMediaFn: (query: string) => MediaQueryList = (q) => window.matchMedia(q),
-): boolean {
-  try {
-    const finePointer = matchMediaFn('(pointer: fine)').matches;
-    const canHover = matchMediaFn('(hover: hover)').matches;
-    return finePointer && canHover;
-  } catch {
-    return false;
-  }
-}
+  'Build only inside colored Build Zones. You can only remove blocks you placed. Use WASD and mouse on desktop (Esc to release), or touch controls on iPad.';
 
 export function LearningCommunityPage({
   onExit,
   fetchTicket,
   createClient,
-  forceDesktopPlay,
 }: LearningCommunityPageProps) {
   const { user } = useAuth();
 
@@ -50,11 +28,6 @@ export function LearningCommunityPage({
     (user.role === 'admin' ||
       user.role === 'class_staff' ||
       user.can_access_learning_hub === true);
-
-  const desktopPlay = useMemo(
-    () => (forceDesktopPlay === true ? true : supportsDesktopVoxelPlay()),
-    [forceDesktopPlay],
-  );
 
   if (!user) {
     return (
@@ -124,20 +97,11 @@ export function LearningCommunityPage({
         <p className="mt-2 text-slate-800">{RULES_COPY}</p>
       </div>
 
-      {!desktopPlay ? (
-        <div
-          className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-8 text-center text-amber-900"
-          data-testid="lc-mobile-unsupported"
-        >
-          {MOBILE_UNSUPPORTED_COPY}
-        </div>
-      ) : (
-        <div className="rounded-xl border border-slate-200 bg-slate-900 overflow-hidden min-h-[360px] h-[min(70vh,720px)]">
-          <Suspense fallback={<div className="p-6 text-slate-200">Loading 3D world…</div>}>
-            <VoxelWorld fetchTicket={fetchTicket} createClient={createClient} />
-          </Suspense>
-        </div>
-      )}
+      <div className="rounded-xl border border-slate-200 bg-slate-900 overflow-hidden min-h-[360px] h-[min(70vh,720px)]">
+        <Suspense fallback={<div className="p-6 text-slate-200">Loading 3D world…</div>}>
+          <VoxelWorld fetchTicket={fetchTicket} createClient={createClient} />
+        </Suspense>
+      </div>
     </div>
   );
 }
