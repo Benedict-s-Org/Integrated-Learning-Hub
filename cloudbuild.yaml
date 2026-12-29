@@ -7,6 +7,13 @@ steps:
       - 'VITE_SUPABASE_URL=https://lpyhtbvycxqjjqpwjxyh.supabase.co'
       - '--build-arg'
       - 'VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxweWh0YnZ5Y3hxampxcHdqeHloIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2ODYyNDQsImV4cCI6MjA4MjI2MjI0NH0.cLmBHopkqJz3R8CtaVy3Cx6o9obOalczV5tAmVbofjg'
+      # Public voxel SPA placeholders. Set trigger substitutions _VITE_VOXEL_SERVER_URL
+      # (e.g. https://play.<domain>/vx) and _VITE_VOXEL_JOIN_SECRET to match the VM.
+      # Ticket VOXEL_WS_URL from voxelize-ticket still takes precedence at connect time.
+      - '--build-arg'
+      - 'VITE_VOXEL_SERVER_URL=${_VITE_VOXEL_SERVER_URL}'
+      - '--build-arg'
+      - 'VITE_VOXEL_JOIN_SECRET=${_VITE_VOXEL_JOIN_SECRET}'
       - '-t'
       - 'gcr.io/$PROJECT_ID/learning-hub:$COMMIT_SHA'
       - '.'
@@ -42,3 +49,9 @@ timeout: '1200s'
 options:
   logging: CLOUD_LOGGING_ONLY
   machineType: 'E2_HIGHCPU_8'
+
+# Override on the Cloud Build trigger for live voxel cutover (public values only).
+# Match VOXEL_JOIN_SECRET on the VM; set server URL to the public Caddy /vx base.
+substitutions:
+  _VITE_VOXEL_SERVER_URL: '/vx'
+  _VITE_VOXEL_JOIN_SECRET: 'dev'

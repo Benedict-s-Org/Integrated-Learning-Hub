@@ -4,7 +4,7 @@
 > Specs: `docs/superpowers/plans/2026-12-09-voxelize-embed.md`, `docs/voxel/phase2-auth-security.md`, `docs/voxel/phase4-world-rules.md`.  
 > Status date: **2026-12-11**. Re-run the verification commands below after material changes and update Pass/Fail + evidence.
 
-**Overall:** Automated gates for auth, unit/world rules, security, E2E harness, bundle/load budgets, and deploy/restore drills are in repo and CI-wired where noted. Live production VM cutover (TLS certs, Edge secrets, scheduled backup cron on the VM) remains an ops checklist item under VX-16 and is not claimed as fully exercised against a public host in this document.
+**Overall:** Automated gates for auth, unit/world rules, security, E2E harness, bundle/load budgets, and deploy/restore drills are in repo and CI-wired where noted. VX-16 cutover prep (Compose/Caddy/Edge/Cloud Build alignment + operator runbook) is ready; live production VM evidence (public TLS, Edge secrets applied, live backup/restore on persistent volumes) remains an ops sign-off step and is not claimed as fully exercised against a public host in this document.
 
 ## How to verify (commands)
 
@@ -162,10 +162,10 @@ CI: `.github/workflows/voxelize-ci.yml` runs no-luanti, voxel-server (fmt/clippy
 #### VX-16 — Compose / Caddy / secrets / Edge / restore drill
 | | |
 |--|--|
-| **Criteria** | `voxel/docker-compose.yml` exposes 4000 only internally; mounts `voxel-data` + `voxel-backups`; wires ticket public keys, transport secret, origins; Caddy strips `/vx`, long-lived WS, redacts ticket. Hub `.env.example` documents `VITE_VOXEL_*` and keeps private key in Edge secrets. `voxelize-ticket` + `voxel_sessions` migration present. Non-destructive backup/restore drill succeeds. Ops still configures real TLS, Supabase secrets, Edge deploy, and backup cron on the VM per `voxel/README.md`. |
-| **Verify** | `npm run test:voxel-deploy`; follow `voxel/README.md` for live VM; `npx vite build` for Hub SPA artifact. |
-| **Status** | **Pass** (config + automated drill); **Partial** for live production VM cutover evidence |
-| **Evidence** | `scripts/voxel-deploy-check.mjs` config asserts + temp drill; CI voxel-server job runs deploy check after `cargo test`. Live public-host cutover is documented in the runbook and tracked as remaining ops work, not as a failed automated criterion. |
+| **Criteria** | `voxel/docker-compose.yml` exposes 4000 only internally; mounts `voxel-data` + `voxel-backups`; wires ticket public keys, transport secret, origins; Caddy strips `/vx`, long-lived WS, redacts ticket. Hub `.env.example` documents `VITE_VOXEL_*` and keeps private key in Edge secrets. Hub `Dockerfile` / `cloudbuild.yaml` accept `VITE_VOXEL_*` via `_VITE_VOXEL_*` substitutions. `voxelize-ticket` reads `VOXEL_TICKET_PRIVATE_KEY`, `VOXEL_TICKET_KID`, `VOXEL_WS_URL`, `HUB_ALLOWED_ORIGINS`. `voxel_sessions` migration present. Image seeds `/data` and `/backups` for non-root named-volume writes. Non-destructive backup/restore drill succeeds. Ops still applies real TLS, Supabase secrets, Edge deploy, Cloud Build substitutions, and a live backup/restore on the VM per `voxel/README.md`. |
+| **Verify** | `npm run test:voxel-deploy`; follow `voxel/README.md` VM + Edge + Cloud Build cutover steps; `npx vite build` / Cloud Build for Hub SPA artifact. |
+| **Status** | **Pass** (config + automated drill + cutover prep alignment 2026-12-11); **Partial** until live public-host `/health`, WSS TLS, Edge secrets, and volume backup/restore evidence are recorded |
+| **Evidence** | Inspected `voxel/docker-compose.yml`, `voxel/Caddyfile`, `voxel/caddy-entrypoint.sh`, `voxel/.env.example`, `voxel/README.md`, `supabase/functions/voxelize-ticket/index.ts`, `cloudbuild.yaml`. Fixed image seed for `/backups` ownership; wired Hub `VITE_VOXEL_*` build-args/substitutions; documented Edge `HUB_ALLOWED_ORIGINS`. `scripts/voxel-deploy-check.mjs` asserts Compose/Caddy/env/Edge + `/backups` seed. Live sign-off still requires operator run of the README VX-16 checklist on the VM. |
 
 ---
 
@@ -188,7 +188,7 @@ CI: `.github/workflows/voxelize-ci.yml` runs no-luanti, voxel-server (fmt/clippy
 | VX-13 | Backup / restore safety | Pass |
 | VX-14 | Playwright E2E | Pass |
 | VX-15 | Perf / bundle | Pass (auto) / Partial (device FPS) |
-| VX-16 | Deploy readiness | Pass (auto) / Partial (live VM) |
+| VX-16 | Deploy readiness | Pass (auto + cutover prep) / Partial (live VM evidence) |
 
 ## C5.5 verification log
 
@@ -202,3 +202,15 @@ Recorded **2026-12-11** when this acceptance file was written (PLAN 5.5 / C5.5):
 | `npx vite build` (alternate SPA gate) | **Pass** — exit 0; lazy `voxel-*.js` ~2.58 MB raw / **645.37 kB gzip** (under 3 MB budget) |
 
 Also fixed in this pass: `scripts/voxel-deploy-check.mjs` so `--build` selects `target/debug/lc-voxel-server` (the profile `cargo build --locked` just produced) instead of an older `target/release` binary that lacked `--backup-now` and fell through into release `Config::from_env`.
+
+### VX-16 cutover prep log (2026-12-11)
+
+Step 2 live-deployment cutover preparation (config alignment only; no public-host evidence claimed):
+
+| Check | Result |
+|-------|--------|
+| `node scripts/voxel-deploy-check.mjs --config-only` | **Pass** — includes new `dockerfile-backups-owned` assert |
+| Compose / Caddy / ticket pairing | Aligned: internal `:4000`, `/vx` strip + WS timeouts + ticket log redaction, Hub origin allowlist via `VOXEL_ALLOWED_ORIGINS`, Edge private key + `HUB_ALLOWED_ORIGINS` / `VOXEL_WS_URL` |
+| Hub Cloud Build `VITE_VOXEL_*` | **Fixed** — root `Dockerfile` ARG/ENV + `cloudbuild.yaml` substitutions `_VITE_VOXEL_SERVER_URL` / `_VITE_VOXEL_JOIN_SECRET` |
+| Volume seed | **Fixed** — `voxel/Dockerfile` pre-creates `/data/worlds` and `/backups/daily` owned by `voxel` (uid 10001) so fresh named volumes inherit write access |
+| Live VM `/health` + backup/restore | **Pending operator** — follow `voxel/README.md` VX-16 checklist; keep VX-16 Partial until recorded |

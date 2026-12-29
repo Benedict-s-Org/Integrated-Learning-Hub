@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVoxelClient } from './createVoxelClient';
+import { createVoxelClient, type VoxelTestEngine } from './createVoxelClient';
 import type { LcDeniedPayload } from './deniedToast';
 
 describe('createVoxelClient lc:denied', () => {
@@ -16,7 +16,7 @@ describe('createVoxelClient lc:denied', () => {
       off: vi.fn(),
     };
 
-    const network = {
+    const network: VoxelTestEngine['network'] = {
       disconnect: vi.fn(),
       connect: vi.fn(async () => network),
       join: vi.fn(async () => network),

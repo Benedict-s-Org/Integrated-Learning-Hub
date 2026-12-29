@@ -168,8 +168,8 @@ To ensure development remains fast and avoids "infinite loops" or stalled progre
 - **Architecture**: Browser embeds `@voxelize/core` 3.0.0 + Three.js; Rust `voxel-server/` (crate `voxelize`, pinned git rev) owns blocks/players/sync. Supabase remains SoT for accounts, roles, coins, tasks/rewards, audit.
 - **Identity (planned)**: Supabase JWT → Edge Function `voxelize-ticket` → short-lived EdDSA ticket → voxelize `session_authenticator`. Never trust client `client_id`; no `permissive_session_auth` outside explicit dev mode.
 - **Out of scope**: Hub shop / coin spend / item grants / plots / trading / voice / WebRTC; native Luanti/Minetest; OSM/DEM worldgen.
-- **Legacy (do not modify or run)**: `archive/luanti-native/` (was `luanti/`); docs under `docs/superpowers/archive/luanti-native/`. `.cursorignore` excludes both archive trees.
-- **Still in place until Phase 3/5**: `src/services/luantiAuthService.ts`, `supabase/functions/luanti-auth`, migrations `luanti_accounts` / `luanti_join_secrets` (do not delete).
+- **Legacy (do not modify or run)**: `archive/luanti-native/` (was `luanti/`, also holds archived `src/services/luantiAuthService.ts`); docs under `docs/superpowers/archive/luanti-native/`. `.cursorignore` excludes both archive trees.
+- **Preserved legacy backend (do not delete or modify here)**: `supabase/functions/luanti-auth`, migrations `luanti_accounts` / `luanti_join_secrets` (`20261028000000_luanti_community_foundation.sql` also creates live `admin_audit_log`).
 - **Deploy note**: Hub SPA via npm + `Dockerfile` / `cloudbuild.yaml` → Cloud Run; Voxelize server is a long-running VM (Compose), not Cloud Run.
 
 ### Memory Palace (legacy isometric)

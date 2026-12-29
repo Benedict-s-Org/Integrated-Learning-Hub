@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const authState: { user: Record<string, unknown> | null } = { user: null };
 
@@ -16,10 +16,7 @@ vi.mock('../../voxel/VoxelWorld', () => ({
   },
 }));
 
-import {
-  LearningCommunityPage,
-  supportsDesktopVoxelPlay,
-} from '../../pages/LearningCommunityPage';
+import { LearningCommunityPage } from '../../pages/LearningCommunityPage';
 
 function stubMatchMedia(overrides: { fine?: boolean; hover?: boolean }) {
   const fine = overrides.fine ?? true;
@@ -44,22 +41,6 @@ function stubMatchMedia(overrides: { fine?: boolean; hover?: boolean }) {
     }),
   });
 }
-
-describe('supportsDesktopVoxelPlay', () => {
-  afterEach(() => {
-    stubMatchMedia({ fine: true, hover: true });
-  });
-
-  it('returns true when fine pointer and hover are available', () => {
-    stubMatchMedia({ fine: true, hover: true });
-    expect(supportsDesktopVoxelPlay()).toBe(true);
-  });
-
-  it('returns false on touch-only / coarse pointer devices', () => {
-    stubMatchMedia({ fine: false, hover: false });
-    expect(supportsDesktopVoxelPlay()).toBe(false);
-  });
-});
 
 describe('LearningCommunityPage', () => {
   beforeEach(() => {
@@ -119,7 +100,7 @@ describe('LearningCommunityPage', () => {
 
     expect(
       screen.getByText(
-        'Build only inside colored Build Zones. You can only remove blocks you placed. Press Esc to release the mouse.',
+        'Build only inside colored Build Zones. You can only remove blocks you placed. Use WASD and mouse on desktop (Esc to release), or touch controls on iPad.',
       ),
     ).toBeInTheDocument();
     expect(await screen.findByTestId('voxel-world')).toBeInTheDocument();
@@ -129,7 +110,7 @@ describe('LearningCommunityPage', () => {
     expect(screen.queryByText(/native client credentials/i)).not.toBeInTheDocument();
   });
 
-  it('shows computer required message instead of VoxelWorld on touch-only devices', async () => {
+  it('allows VoxelWorld on touch-only / coarse-pointer devices (iPad)', async () => {
     stubMatchMedia({ fine: false, hover: false });
     authState.user = {
       id: 's1',
@@ -139,12 +120,9 @@ describe('LearningCommunityPage', () => {
     render(<LearningCommunityPage />);
 
     expect(
-      screen.getByText('Please use a computer with a keyboard and mouse.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('voxel-world')).not.toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.queryByText(/Loading 3D world/i)).not.toBeInTheDocument();
-    });
+      screen.queryByText('Please use a computer with a keyboard and mouse.'),
+    ).not.toBeInTheDocument();
+    expect(await screen.findByTestId('voxel-world')).toBeInTheDocument();
   });
 
   it('renders Back when onExit is provided for access-denied', () => {

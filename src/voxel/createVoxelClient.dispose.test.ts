@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVoxelClient } from './createVoxelClient';
+import { createVoxelClient, type VoxelTestEngine } from './createVoxelClient';
 
 function makeMockEngine() {
   const order: string[] = [];
@@ -11,7 +11,7 @@ function makeMockEngine() {
   };
   const mesh = { geometry, material, isMesh: true };
 
-  const network = {
+  const network: VoxelTestEngine['network'] = {
     disconnect: vi.fn(() => order.push('network.disconnect')),
     connect: vi.fn(async () => network),
     join: vi.fn(async () => network),

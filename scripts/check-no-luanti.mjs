@@ -11,10 +11,8 @@
  * Allowed temporarily:
  *   - docs/superpowers/plans/2026-12-09-voxelize-embed.md (documents superseded Route A)
  *
- * Phase 1 residuals (remove from this list as Phase 3/cleanup lands):
- *   - src/pages/LearningCommunityPage.tsx
+ * Phase 1 residuals (remove from this list as cleanup lands):
  *   - supabase/config.toml ([functions.luanti-auth])
- *   - docs/superpowers/plans/2026-10-28-luanti-community-stage1.md
  *   - .agent/codebase_manifest.md / .cursor rules that name the ban
  *   - this script and CI workflow paths that invoke it
  */
@@ -48,19 +46,20 @@ const SKIP_DIR_NAMES = new Set([
 const ALLOW_DIR_PREFIXES = [
   'archive/',
   'docs/superpowers/archive/',
+  'docs/audits/learning-hub-deep-audit/',
   'supabase/migrations/',
   'supabase/functions/luanti-auth/',
+  'supabase/.temp/',
 ];
 
 const ALLOW_FILES = new Set([
-  // Mentions superseded Route A by design
+  // Mentions superseded Route A / guard script name by design
   'docs/superpowers/plans/2026-12-09-voxelize-embed.md',
+  'docs/superpowers/plans/2026-12-09-voxelize-acceptance.md',
   // Self + CI entrypoints (script path / job names contain the banned tokens)
   'scripts/check-no-luanti.mjs',
   // Phase 1 residuals — drop when cleaned up
-  'src/pages/LearningCommunityPage.tsx',
   'supabase/config.toml',
-  'docs/superpowers/plans/2026-10-28-luanti-community-stage1.md',
   '.agent/codebase_manifest.md',
   '.cursor/rules/voxelize-route-b.mdc',
   '.cursorignore',
