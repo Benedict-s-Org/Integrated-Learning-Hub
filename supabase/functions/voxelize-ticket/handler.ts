@@ -46,14 +46,18 @@ export interface HandlerDeps {
   newJti?: () => string;
 }
 
+function normalizeOrigin(value: string): string {
+  return value.trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "").toLowerCase();
+}
+
 export function originAllowed(origin: string | null, allowlist: string | undefined): boolean {
   const entries = (allowlist ?? "")
     .split(",")
-    .map((entry) => entry.trim())
+    .map(normalizeOrigin)
     .filter((entry) => entry.length > 0);
   if (entries.length === 0) return true;
   if (!origin) return false;
-  return entries.includes(origin);
+  return entries.includes(normalizeOrigin(origin));
 }
 
 export function retryAfterSeconds(oldestIssuedAt: string | null, now: Date): number {
